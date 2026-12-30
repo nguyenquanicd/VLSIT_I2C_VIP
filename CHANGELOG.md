@@ -50,3 +50,10 @@ See [sequence classes and monitor coverage](spec/stimulus.md). Runtime qualifica
 ## Sequenced operations
 
 See [multi-step UVM operations](spec/services.md) for command fields and an example.
+
+
+## Ten-bit restart association
+
+A ten-bit read header must match the upper bits of the acknowledged prior ten-bit address. Missing lower address bytes after an acknowledged write header, mismatched prefixes and unknown SDA samples are malformed. STOP clears the remembered address.
+
+Runtime qualification remains deferred.

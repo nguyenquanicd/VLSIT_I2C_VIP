@@ -33,3 +33,8 @@ See [target behavior](peer_modes.md), [combined transfers](combinations.md), [ad
 ## Status
 
 Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+
+## Ten-bit restart association
+
+A ten-bit read header must match the upper bits of the acknowledged prior ten-bit address. Missing lower address bytes after an acknowledged write header, mismatched prefixes and unknown SDA samples are malformed. STOP clears the remembered address.

@@ -63,5 +63,6 @@
     "i2c_arp_allocate_seq",
     "i2c_arp_inventory_seq",
     "i2c_chain_seq"
-  ]
+  ],
+  "monitor_extension": "Ten-bit restart association"
 }

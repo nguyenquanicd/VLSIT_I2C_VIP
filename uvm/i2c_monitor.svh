@@ -200,8 +200,10 @@ class i2c_monitor extends uvm_monitor;
     if(start_seen || stop_seen) begin
       if(frame!=null) begin
         frame.repeated_end=start_seen;
-        frame.malformed=!octets || count>1;
-        prior_address=frame.address; prior_ten=frame.ten_bit;
+        frame.malformed|=!octets || count>1 ||
+          (frame.ten_bit && !frame.read_en && frame.header_ack && octets<2);
+        prior_address=frame.address;
+        prior_ten=frame.ten_bit && frame.header_ack && !frame.malformed;
         publish(frame); frame=null; segment++;
       end
       if(stop_seen) begin prior_ten=0; segment=0; return; end
@@ -209,12 +211,16 @@ class i2c_monitor extends uvm_monitor;
       frame.restarted=segment!=0; count=0; octets=0; shift=0; return;
     end
     if(frame==null || !rise) return;
+    if($isunknown(value)) begin frame.malformed=1; frame.reason="unknown SDA sample"; end
     if(count<8) begin shift[7-count]=value; count++; return; end
     if(!octets) begin
       frame.header=shift; frame.read_en=shift[0]; frame.header_ack=!value;
       frame.address=shift[7:1];
       frame.ten_bit=1 && shift[7:3]==5'b11110;
-      if(frame.ten_bit && shift[0] && prior_ten) frame.address=prior_address;
+      if(frame.ten_bit && shift[0]) begin
+        if(prior_ten && shift[2:1]===prior_address[9:8]) frame.address=prior_address;
+        else begin frame.malformed=1; frame.reason="missing ten-bit address prefix"; end
+      end
     end else if(octets==1 && frame.ten_bit && !frame.read_en) begin
       frame.address={frame.header[2:1],shift}; frame.header_ack&=!value;
     end else begin
