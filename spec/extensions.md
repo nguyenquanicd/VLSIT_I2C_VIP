@@ -6,7 +6,7 @@ Call smbus(op,target,cmd,outgoing,use_pec,incoming,status). Select QUICK_READ/WR
 
 ## Integration limits
 
-Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address.
+Provide the actual inventory for silent devices. Serialize updates to the inventory while discovery is in progress.
 
 Use the updated sim/i2c_vip.f from the repository root with UVM compiled first. Additional standalone interfaces and modules require explicit instantiation. The default UVM agent does not automatically enable them. Run standalone tasks only while their pins have no other active driver. Provide external reset and timeout handling.
 
@@ -30,3 +30,8 @@ See the [profile API and configuration](profiles.md). Runtime qualification is d
 ## SMBus ARP candidate probing and address allocation
 
 See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.
+
+
+## Inventory-based SMBus ARP without candidate probes
+
+See the [combined mode API](combinations.md). Runtime qualification is deferred.

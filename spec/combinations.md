@@ -1,0 +1,21 @@
+# I2C · Inventory-based SMBus ARP without candidate probes
+
+## Usage
+
+Call arp_inventory with allowed and occupied bitmaps indexed by seven-bit address. Existing leases remain reserved across discovery attempts. Only clear leased after devices have relinquished their addresses. This path talks directly to the ARP address without Quick Write probes. Use arp_allocate only with Quick Write compatible candidates.
+
+## Integration
+
+Provide the actual inventory for silent devices. Serialize updates to the inventory while discovery is in progress.
+
+Use sim/i2c_vip.f from the VIP root with the UVM library available. Instantiate optional interfaces explicitly. Assign one owner per driven signal and provide reset and a testbench timeout.
+
+## Implementation
+
+- [hdl/i2c_block.svh](../hdl/i2c_block.svh)
+
+See [advanced modes](modes.md), [profile API](profiles.md), [earlier extensions](extensions.md), [responder](responder.md) and [transfer tasks](block_api.md).
+
+## Status
+
+Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.

@@ -22,7 +22,7 @@ Use externally resolved pins. The reference clock must exceed bus frequency. Pre
 
 ## Limits
 
-Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address. See [extension API](extensions.md) for details. No qualification results.
+Provide the actual inventory for silent devices. Serialize updates to the inventory while discovery is in progress. See [extension API](extensions.md) for details. No qualification results.
 
 ## Companion API
 
@@ -44,3 +44,8 @@ See the [profile API and configuration](profiles.md). Runtime qualification is d
 ## SMBus ARP candidate probing and address allocation
 
 See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.
+
+
+## Inventory-based SMBus ARP without candidate probes
+
+See the [combined mode API](combinations.md). Runtime qualification is deferred.

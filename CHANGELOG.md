@@ -25,3 +25,8 @@ See the [profile API and configuration](spec/profiles.md). Runtime qualification
 ## SMBus ARP candidate probing and address allocation
 
 See the [advanced mode API and configuration](spec/modes.md). Runtime qualification is deferred.
+
+
+## Inventory-based SMBus ARP without candidate probes
+
+See the [combined mode API](spec/combinations.md). Runtime qualification is deferred.

@@ -223,3 +223,21 @@ task automatic arp_allocate(input bit[6:0] candidates[$],input time budget,
   if(!free_pool.size()) begin status=8; return; end
   arp_discover(free_pool,budget,devices,status);
 endtask
+
+
+// No transactions to candidate addresses. The owner supplies an authoritative
+// inventory. Persistent leases prevent reuse after partial ARP discovery.
+bit [127:0] leased[bit[6:0]];
+task automatic arp_inventory(input bit[127:0] allowed,occupied,
+    input time budget,output bit[127:0] assigned[bit[6:0]],output int unsigned status);
+  bit [6:0] pool[$];
+  assigned.delete();
+  for(int i=9;i<120;i++) begin
+    if(!allowed[i] || occupied[i] || leased.exists(i[6:0]) ||
+       i inside {12,7'h61}) continue;
+    pool.push_back(i[6:0]);
+  end
+  if(!pool.size()) begin status=8; return; end
+  arp_discover(pool,budget,assigned,status);
+  foreach(assigned[a]) leased[a]=assigned[a];
+endtask

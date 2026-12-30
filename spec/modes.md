@@ -6,7 +6,7 @@ arp_allocate accepts a list of candidate addresses and a transaction time budget
 
 ## Integration
 
-Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address.
+Provide the actual inventory for silent devices. Serialize updates to the inventory while discovery is in progress.
 
 Use sim/i2c_vip.f from the VIP root with the UVM library available. Instantiate optional interfaces explicitly. Assign one owner per driven signal and provide reset and a testbench timeout.
 
@@ -19,3 +19,8 @@ See [profile API](profiles.md), [earlier extensions](extensions.md), [responder]
 ## Status
 
 Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+
+## Inventory-based SMBus ARP without candidate probes
+
+See the [combined mode API](combinations.md). Runtime qualification is deferred.
