@@ -47,4 +47,5 @@ interface i2c_if(input logic clk, rst_n);
     input rst_n, scl_low, sda_low, scl, sda;
   endclocking
   i2c_checker u_checker (.*);
+  `include "i2c_block.svh"
 endinterface

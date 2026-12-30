@@ -2,7 +2,7 @@
 
 **Development preview · NOT_RUN · no approved gates**
 
-7-bit controller, one byte read or write, open drain with stretch wait. Deferred scope includes Repeated START, 10-bit addressing and multiple controllers.
+7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss. Deferred scope includes Controller only, no high speed master code, SMBus extensions or bus recovery.
 
 [Draft contract](spec/i2c_vip_spec.md) · [Interface and transfer task](hdl/i2c_if.sv) · [Active example](examples/quickstart/i2c_quickstart.sv) · [Passive example](examples/passive/i2c_passive.sv)
 
@@ -13,3 +13,7 @@ The sample stream is agent.monitor.samples. The item test checks constructor def
 [Checker](hdl/i2c_checker.sv) · [Preview configuration](spec/vip_config.json) · [Parent catalog](https://github.com/nguyenquanicd/VLSIT_OPEN_VIP_CORE)
 
 The preview configuration documents the source interface. It has not been approved as a flow input. The self-test covers item construction only. The shared base snapshot comes from VLSIT_ASIC_VIP_DESIGN_AI_FLOW d27f1da35e6d.
+
+## Extended transfers
+
+[Block API, protocol options and limitations](spec/block_api.md) · Development source, verification deferred.

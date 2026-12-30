@@ -1,0 +1,17 @@
+# I2C block API
+
+7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss. Reference profile — NXP UM10204.
+
+Create a i2c_seq and assign transaction = i2c_item::type_id::create("request") on that sequence. Set transaction.extended_mode to 1. Fill transaction.words and optional masks using push_back before starting on the active sequencer. Each entry is a 32-bit four-state value. Set the scalar options explicitly as needed. These options are independent of the original single-request fields.
+
+Write prefix followed by read_count placeholders. Reads replace the trailing entries. Use an empty queue for an address probe. A combined access uses a repeated START. An external pull-up and resolved open-drain wiring are required.
+
+| Transaction field | Initial value |
+|---|---|
+| opt_addr | 32 |
+| opt_ten_bit | 0 |
+| opt_read_count | 0 |
+
+Status 0 indicates task completion, 1 rejects an invalid option or length, 2 reports a bus or frame error, 3 reports busy or arbitration loss, and 4 reports reset or watchdog expiry. Inspect responses and words after the sequence finishes. A partial result following reset is invalid. Increase cfg.max_cycles for long transfers.
+
+Deferred scope — Controller only, no high speed master code, SMBus extensions or bus recovery. This is an unqualified source extension. Pin samples are available through monitor.samples. They do not constitute a protocol decoder or compliance evidence.

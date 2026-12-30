@@ -2,8 +2,8 @@
   "id": "006",
   "tag": "i2c",
   "protocol": "I2C",
-  "scope": "7-bit controller, one byte read or write, open drain with stretch wait",
-  "deferred": "Repeated START, 10-bit addressing and multiple controllers",
+  "scope": "7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss",
+  "deferred": "Controller only, no high speed master code, SMBus extensions or bus recovery",
   "outputs": {
     "scl_low": 1,
     "sda_low": 1
@@ -20,5 +20,11 @@
   "qualification": "NOT_RUN",
   "approved_gates": [],
   "schema": "vlsit_preview/1",
-  "status": "UNQUALIFIED"
+  "status": "UNQUALIFIED",
+  "reference": "NXP UM10204",
+  "block_options": {
+    "opt_addr": "32",
+    "opt_ten_bit": "0",
+    "opt_read_count": "0"
+  }
 }
