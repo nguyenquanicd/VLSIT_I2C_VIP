@@ -1,0 +1,11 @@
++incdir+uvm
++incdir+uvm/seq
++incdir+hdl
+hdl/i2c_chk_pkg.sv
+hdl/i2c_checker.sv
+hdl/i2c_if.sv
+uvm/i2c_vip_pkg.sv
+selftest/tests/i2c_item_test.sv
++incdir+selftest
+selftest/i2c_st_pkg.sv
+selftest/i2c_st_tb_top.sv

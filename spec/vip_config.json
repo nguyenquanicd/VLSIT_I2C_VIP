@@ -1,0 +1,24 @@
+{
+  "id": "006",
+  "tag": "i2c",
+  "protocol": "I2C",
+  "scope": "7-bit controller, one byte read or write, open drain with stretch wait",
+  "deferred": "Repeated START, 10-bit addressing and multiple controllers",
+  "outputs": {
+    "scl_low": 1,
+    "sda_low": 1
+  },
+  "inputs": {
+    "scl": 1,
+    "sda": 1
+  },
+  "request": {
+    "addr": 7,
+    "data": 8,
+    "read_en": 1
+  },
+  "qualification": "NOT_RUN",
+  "approved_gates": [],
+  "schema": "vlsit_preview/1",
+  "status": "UNQUALIFIED"
+}

@@ -1,0 +1,4 @@
+`ifndef I2C_VIP_DEFINES_SVH
+`define I2C_VIP_DEFINES_SVH
+`define I2C_VIP_CHECK_ID "I2C_001"
+`endif
