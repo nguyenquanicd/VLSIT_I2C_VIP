@@ -86,12 +86,18 @@ localparam smb_op_t BLOCK_READ=i2c_service_types::BLOCK_READ;
 localparam smb_op_t BLOCK_PROCESS_CALL=i2c_service_types::BLOCK_PROCESS_CALL;
 localparam smb_op_t HOST_NOTIFY=i2c_service_types::HOST_NOTIFY;
 localparam smb_op_t ALERT_RESPONSE=i2c_service_types::ALERT_RESPONSE;
+localparam smb_op_t WRITE_32=i2c_service_types::WRITE_32;
+localparam smb_op_t READ_32=i2c_service_types::READ_32;
+localparam smb_op_t WRITE_64=i2c_service_types::WRITE_64;
+localparam smb_op_t READ_64=i2c_service_types::READ_64;
 function automatic byte unsigned crc8_step(input byte unsigned prev,v);
   byte unsigned b;
   b=prev^v;
   repeat(8) b=b[7]?(b<<1)^8'h07:b<<1;
   return b;
 endfunction
+// SMBus 3.3.1. Set to 32 on a legacy 32-byte bus.
+int unsigned smb_max_block=255;
 task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigned cmd,
     input byte unsigned outgoing[$],input bit use_pec,
     output byte unsigned incoming[$],output int unsigned status);
@@ -104,21 +110,24 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
   read_only=op inside {RECEIVE_BYTE,QUICK_READ,ALERT_RESPONSE};
   if(op==ALERT_RESPONSE) addr=7'h0c;
   if(op==HOST_NOTIFY) addr=7'h08;
-  if(op inside {QUICK_READ,QUICK_WRITE}) use_pec=0;
+  if(op inside {QUICK_READ,QUICK_WRITE,HOST_NOTIFY}) use_pec=0;
   if(op inside {SEND_BYTE,WRITE_BYTE,WRITE_WORD,READ_BYTE,READ_WORD,PROCESS_CALL,
-                BLOCK_WRITE,BLOCK_READ,BLOCK_PROCESS_CALL}) prefix.push_back(cmd);
+                BLOCK_WRITE,BLOCK_READ,BLOCK_PROCESS_CALL,WRITE_32,READ_32,WRITE_64,READ_64}) prefix.push_back(cmd);
   if(op==HOST_NOTIFY) prefix.push_back({target,1'b0});
   if(op inside {BLOCK_WRITE,BLOCK_PROCESS_CALL}) begin
-    if(!outgoing.size() || outgoing.size()>255) begin status=1; return; end
+    if(outgoing.size()>255 || outgoing.size()>smb_max_block) begin status=1; return; end
     prefix.push_back(outgoing.size());
   end
-  if((op==WRITE_BYTE && outgoing.size()!=1) ||
+  if((op==WRITE_32 && outgoing.size()!=4) || (op==WRITE_64 && outgoing.size()!=8) ||
+     (op==WRITE_BYTE && outgoing.size()!=1) ||
      (op inside {WRITE_WORD,PROCESS_CALL,HOST_NOTIFY} && outgoing.size()!=2)) begin status=1; return; end
-  if(op inside {WRITE_BYTE,WRITE_WORD,PROCESS_CALL,HOST_NOTIFY,BLOCK_WRITE,BLOCK_PROCESS_CALL})
+  if(op inside {WRITE_BYTE,WRITE_WORD,WRITE_32,WRITE_64,PROCESS_CALL,HOST_NOTIFY,BLOCK_WRITE,BLOCK_PROCESS_CALL})
     foreach(outgoing[i]) prefix.push_back(outgoing[i]);
   case(op)
     RECEIVE_BYTE,READ_BYTE,ALERT_RESPONSE:n=1;
     READ_WORD,PROCESS_CALL:n=2;
+    READ_32:n=4;
+    READ_64:n=8;
     BLOCK_READ,BLOCK_PROCESS_CALL:dynamic_count=1;
     default:n=0;
   endcase
@@ -141,8 +150,11 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
     put_checked({addr,1'b1},status); crc=crc8_step(crc,{addr,1'b1});
     if(dynamic_count && !status) begin
       for(int j=7;j>=0;j--) cycle_bit(1,v[j]);
-      n=v; crc=crc8_step(crc,v); cycle_bit(n==0,ack);
-      if(!n) status=1;
+      n=v; crc=crc8_step(crc,v);
+      if(n>smb_max_block || (op==BLOCK_PROCESS_CALL &&
+         (outgoing.size()+n>255 || outgoing.size()+n>smb_max_block))) status=1;
+      // A zero count can be the last byte or can precede PEC.
+      cycle_bit(status!=0 || (!n && !use_pec),ack);
     end
     for(int i=0;i<n+int'(use_pec) && !status;i++) begin
       for(int j=7;j>=0;j--) cycle_bit(1,v[j]);

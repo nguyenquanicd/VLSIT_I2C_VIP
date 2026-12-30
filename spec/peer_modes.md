@@ -23,3 +23,7 @@ Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN
 ## Mixed-address transactions
 
 See [repeated START chains, per-byte stretching and NACK control](combined_transfer.md).
+
+## SMBus transactions
+
+See [SMBus command and target integration](smbus.md) for block counts, PEC, 32-bit and 64-bit operations, Host Notify, alert arbitration and ticket timing.

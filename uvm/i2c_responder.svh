@@ -12,6 +12,10 @@ class i2c_responder extends uvm_component;
     if(!uvm_config_db #(virtual i2c_responder_if)::get(this,"","vif",vif))
       `uvm_fatal("VIF","Missing i2c_responder_if")
   endfunction
+  function bit set_smb_command(i2c_service_types::smb_op_t op,byte unsigned cmd,
+      bit use_pec,i2c_responder_pkg::packet reply=null);
+    return vif.set_smb_command(op,cmd,use_pec,reply);
+  endfunction
   task post(i2c_responder_pkg::packet response);
     i2c_responder_pkg::packet snapshot;
     if(response==null) `uvm_fatal("REPLY","Null policy packet")

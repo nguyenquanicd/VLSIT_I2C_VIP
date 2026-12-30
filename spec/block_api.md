@@ -51,3 +51,7 @@ See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred
 ## Mixed-address transactions
 
 See [repeated START chains, per-byte stretching and NACK control](combined_transfer.md).
+
+## SMBus transactions
+
+See [SMBus command and target integration](smbus.md) for block counts, PEC, 32-bit and 64-bit operations, Host Notify, alert arbitration and ticket timing.

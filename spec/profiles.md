@@ -35,3 +35,7 @@ See the [combined mode API](combinations.md). Runtime qualification is deferred.
 ## SMBus ARP responder with UDID arbitration
 
 See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.
+
+## SMBus transactions
+
+See [SMBus command and target integration](smbus.md) for block counts, PEC, 32-bit and 64-bit operations, Host Notify, alert arbitration and ticket timing.

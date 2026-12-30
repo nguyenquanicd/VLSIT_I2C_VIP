@@ -20,6 +20,16 @@ package i2c_responder_pkg;
       return i<side.size()?side[i]:0;
     endfunction
   endclass
+  class smb_rule;
+    i2c_service_types::smb_op_t op;
+    bit use_pec;
+    packet response;
+  endclass
+  class smb_context;
+    smb_rule rule;
+    byte unsigned prefix[$];
+    int unsigned length;
+  endclass
 endpackage
 
 interface i2c_responder_if  (
@@ -177,8 +187,229 @@ interface i2c_responder_if  (
     end
     notify_request(q);
   endtask
+  import i2c_service_types::*;
+  bit smb_enabled,smb_host_notify;
+  bit smb_alert_pending,smb_alert_pec;
+  int unsigned smb_reply_cycles=10000;
+  int unsigned smb_max_block=255;
+  smb_rule smb_commands[int];
+  function automatic bit smb_combined(smb_op_t op);
+    return op inside {READ_BYTE,READ_WORD,READ_32,READ_64,PROCESS_CALL,BLOCK_READ,BLOCK_PROCESS_CALL};
+  endfunction
+  function automatic bit valid_smb_reply(smb_op_t op,packet r,int unsigned written);
+    if(r==null) return 0;
+    foreach(r.data[i]) if($isunknown(r.data[i]) || r.data[i]>255) return 0;
+    case(op)
+      QUICK_READ: return !r.data.size();
+      READ_BYTE,RECEIVE_BYTE: return r.data.size()==1;
+      READ_WORD,PROCESS_CALL: return r.data.size()==2;
+      READ_32: return r.data.size()==4;
+      READ_64: return r.data.size()==8;
+      BLOCK_READ,BLOCK_PROCESS_CALL:
+        return written+r.data.size()<=255 && written+r.data.size()<=smb_max_block;
+      default: return 0;
+    endcase
+  endfunction
+  // The slot above 255 handles an address-only read without a command.
+  function automatic bit set_smb_command(smb_op_t op,byte unsigned cmd,
+      bit use_pec,packet reply=null);
+    smb_rule rule;
+    int key;
+    if(!(op inside {QUICK_READ,RECEIVE_BYTE,SEND_BYTE,WRITE_BYTE,WRITE_WORD,
+         WRITE_32,READ_32,WRITE_64,READ_64,BLOCK_WRITE,READ_BYTE,READ_WORD,
+         BLOCK_READ,PROCESS_CALL,BLOCK_PROCESS_CALL})) return 0;
+    if(op==QUICK_READ && use_pec) return 0;
+    key=op inside {RECEIVE_BYTE,QUICK_READ}?256:int'(cmd);
+    rule=new(); rule.op=op; rule.use_pec=use_pec;
+    if(reply!=null) begin
+      if((smb_combined(op) || key==256) && !reply.code[0] &&
+         !valid_smb_reply(op,reply,0)) return 0;
+      rule.response=new reply;
+    end else rule.response=new();
+    smb_commands[key]=rule;
+    return 1;
+  endfunction
+
+  // Called after sampling bit zero of the address byte. A combined
+  // transaction carries its CRC input only across the immediate restart.
+  task automatic smb_segment(input byte unsigned header,inout smb_context prior,
+                             output bit again);
+    packet q,r;
+    smb_rule rule;
+    byte unsigned crc_input[$],stream[$];
+    int unsigned expected,written;
+    bit rd,known_length,combined,final_nack;
+    q=new(); rd=header[0]; q.address=header[7:1]; q.write=!rd;
+    again=0; expected=0; written=0; known_length=0; combined=0; final_nack=0;
+    @(negedge scl);
+    if(rd) begin
+      if(prior!=null) begin
+        rule=prior.rule; crc_input=prior.prefix; written=prior.length;
+        q.id=crc_input[1];
+        for(int i=0;i<written;i++) q.mask.push_back(crc_input[crc_input.size()-written+i]);
+      end else if(smb_commands.exists(256)) rule=smb_commands[256];
+      if(rule==null) begin q.code=2; notify_request(q); return; end
+      q.meta=rule.op;
+      scl_low=1;
+      if(ticket_mode && rule.op!=QUICK_READ) begin
+        notify_request(q,1);
+        if(smb_reply_cycles) begin
+          fork begin
+            fork
+              begin while(!answers.exists(q.ticket)) @answer_available; end
+              repeat(smb_reply_cycles) @(posedge clk);
+            join_any
+            disable fork;
+          end join
+        end else while(!answers.exists(q.ticket)) @answer_available;
+        if(!answers.exists(q.ticket)) begin
+          issued.delete(q.ticket); q.code=6; scl_low=0; notify_request(q); return;
+        end
+        r=answers[q.ticket]; answers.delete(q.ticket);
+      end
+      else r=rule.response;
+      if(r.code[0] || !valid_smb_reply(rule.op,r,written)) begin
+        q.code=r.code[0]?2:1; scl_low=0; notify_request(q); return;
+      end
+      crc_input.push_back(header);
+      if(rule.op inside {BLOCK_READ,BLOCK_PROCESS_CALL}) stream.push_back(r.data.size());
+      foreach(r.data[i]) stream.push_back(r.data[i][7:0]);
+      foreach(stream[i]) crc_input.push_back(stream[i]);
+      if(rule.use_pec) stream.push_back(pec(crc_input));
+      sda_low=1; repeat(r.delay_cycles+1) @(posedge clk); scl_low=0;
+    end else begin
+      sda_low=1; crc_input.push_back(header);
+    end
+    prior=null;
+    @(posedge scl); @(negedge scl); sda_low=0;
+    fork begin
+      fork
+        begin
+          if(rd) begin
+            foreach(stream[i]) begin
+              sda_low=!stream[i][7]; hold_byte(r,i);
+              for(int j=7;j>=0;j--) begin
+                sda_low=!stream[i][j]; @(posedge scl); @(negedge scl);
+              end
+              sda_low=0; @(posedge scl);
+              q.data.push_back(stream[i]); q.count++; q.side.push_back({31'b0,sda});
+              if(sda!==0) begin
+                final_nack=sda===1 && i+1==stream.size();
+                if(!final_nack) q.code=2;
+                break;
+              end
+              @(negedge scl);
+            end
+          end else forever begin
+            logic [7:0] v;
+            logic [31:0] policy;
+            bit is_crc;
+            int index;
+            read_octet(v); index=q.count; is_crc=0;
+            if($isunknown(v)) q.code=1;
+            else if(!index) begin
+              q.id=v;
+              if(smb_host_notify && header==8'h10) begin
+                rule=new(); rule.op=HOST_NOTIFY; r=new();
+                q.meta=HOST_NOTIFY; q.id=v[7:1]; written=2; expected=3; known_length=1;
+              end else if(!smb_commands.exists(v)) q.code=2;
+              else begin
+                rule=smb_commands[v]; r=rule.response; q.meta=rule.op;
+                known_length=1; combined=smb_combined(rule.op);
+                case(rule.op)
+                  WRITE_BYTE: written=1;
+                  WRITE_32: written=4;
+                  WRITE_64: written=8;
+                  WRITE_WORD,PROCESS_CALL: written=2;
+                  BLOCK_WRITE,BLOCK_PROCESS_CALL: known_length=0;
+                  default: written=0;
+                endcase
+                expected=1+written;
+                if(!combined && r.code[0]) q.code=2;
+              end
+            end else if(!known_length) begin
+              written=v; expected=2+written; known_length=1;
+              if(written>smb_max_block) q.code=1;
+            end else if(index>=expected) begin
+              is_crc=index==expected && !combined && rule.use_pec;
+              if(!is_crc) q.code=1;
+              else if(v!==pec(crc_input)) q.code=5;
+            end
+            if(!is_crc) crc_input.push_back(v);
+            if(r!=null && byte_policy) begin
+              policy=r.aux(index);
+              if(policy[31] && !q.code) q.code=2;
+            end
+            @(negedge scl); sda_low=!q.code;
+            if(r!=null) hold_byte(r,index);
+            @(posedge scl);
+            q.data.push_back(v); q.count++; q.side.push_back({31'b0,sda});
+            @(negedge scl); sda_low=0;
+            if(q.code) break;
+          end
+          wait(1'b0);
+        end
+        begin
+          forever begin
+            @(sda);
+            if(scl===1) begin again=sda===0; break; end
+          end
+        end
+      join_any
+      disable fork;
+    end join
+    scl_low=0; sda_low=0;
+    if(!q.code) begin
+      if(rd) begin
+        if(stream.size() && !final_nack) q.code=1;
+      end else if(!q.count) begin
+        q.meta=QUICK_WRITE;
+        if(smb_host_notify && header==8'h10) q.code=1;
+      end
+      else if(!known_length || q.count!=expected+int'(!combined && rule.use_pec)) q.code=1;
+      else if(combined) begin
+        if(!again) q.code=1;
+        else begin
+          prior=new(); prior.rule=rule; prior.prefix=crc_input; prior.length=written;
+        end
+      end
+    end
+    notify_request(q);
+  endtask
+
+  // Each contender releases SDA as soon as it loses arbitration.
+  task automatic smb_alert_response();
+    packet q;
+    byte unsigned frame[$],crc_input[$];
+    q=new(); q.meta=ALERT_RESPONSE; q.address=address; q.write=0;
+    frame.push_back({address[6:0],1'b0});
+    crc_input='{8'h19,frame[0]};
+    if(smb_alert_pec) frame.push_back(pec(crc_input));
+    acknowledge(1);
+    foreach(frame[i]) begin
+      for(int j=7;j>=0;j--) begin
+        sda_low=!frame[i][j]; @(posedge scl);
+        if(sda!==frame[i][j]) begin
+          sda_low=0; q.code=3; notify_request(q); return;
+        end
+        @(negedge scl);
+      end
+      sda_low=0; @(posedge scl);
+      q.data.push_back(frame[i]); q.count++; q.side.push_back({31'b0,sda});
+      if(sda===1) begin
+        if(i+1==frame.size()) smb_alert_pending=0;
+        else q.code=2;
+        notify_request(q); return;
+      end
+      if(sda!==0) begin q.code=1; notify_request(q); return; end
+      @(negedge scl);
+    end
+    q.code=1; notify_request(q);
+  endtask
+
   task automatic respond();
     packet q,r;
+    smb_context prior;
     do @(negedge sda); while(scl!==1);
     forever begin
       logic [7:0] address_byte,v;
@@ -193,6 +424,15 @@ interface i2c_responder_if  (
         return;
       end
       if(arp_enabled && !arp_valid) return;
+      if(smb_enabled && !ten_bit && address_byte[7:1]==7'h0c) begin
+        if(rd && smb_alert_pending) smb_alert_response();
+        return;
+      end
+      if(smb_enabled && !ten_bit && smb_host_notify && address_byte==8'h10) begin
+        smb_segment(address_byte,prior,again);
+        if(again) continue;
+        return;
+      end
       if(address_byte[7:3]==5'b00001) begin
         q.meta=address_byte; notify_request(q);
         wait(scl===0); @(posedge scl); @(negedge scl);
@@ -200,6 +440,11 @@ interface i2c_responder_if  (
       end
       matched=ten_bit?(address_byte[7:1]=={5'b11110,address[9:8]} && (!rd || selected10)):address_byte[7:1]==address[6:0];
       if(!matched) begin @(negedge scl); return; end
+      if(smb_enabled && !ten_bit) begin
+        smb_segment(address_byte,prior,again);
+        if(again) continue;
+        return;
+      end
       if(ten_bit && !rd) begin
         acknowledge(1); read_octet(v); selected10=(v==address[7:0]);
         if(!selected10) begin @(negedge scl); return; end
@@ -268,6 +513,7 @@ interface i2c_responder_if  (
       join_any
       disable fork;
       idle();
+      smb_alert_pending=0;
       reset_epoch++;
       issued.delete(); answers.delete();
       if(flush_on_reset) discard_queued();

@@ -76,3 +76,7 @@ See [multi-step UVM operations](spec/services.md) for command fields and an exam
 ## Mixed-address transactions
 
 See [repeated START chains, per-byte stretching and NACK control](spec/combined_transfer.md).
+
+## SMBus transactions
+
+See [SMBus command and target integration](spec/smbus.md) for block counts, PEC, 32-bit and 64-bit operations, Host Notify, alert arbitration and ticket timing.

@@ -3,7 +3,8 @@ package i2c_service_types;
   timeunit 1ns; timeprecision 1ps;
 typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WORD,
               READ_BYTE,READ_WORD,PROCESS_CALL,BLOCK_WRITE,BLOCK_READ,
-              BLOCK_PROCESS_CALL,HOST_NOTIFY,ALERT_RESPONSE} smb_op_t;
+              BLOCK_PROCESS_CALL,HOST_NOTIFY,ALERT_RESPONSE,
+              WRITE_32,READ_32,WRITE_64,READ_64} smb_op_t;
 endpackage
 
 interface i2c_if(input logic clk, rst_n);
