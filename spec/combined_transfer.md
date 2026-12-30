@@ -51,3 +51,7 @@ Set byte_policy on i2c_responder_if to enable reply.side[i]. Bits 30 through 0 s
 Final notices include the bytes transferred, count and the sampled ninth-bit level in side[i][0]. A rejected write byte appears in the target notice with code[1] set. A normal read ends with the controller's NACK. Address tickets remain separate from final notices.
 
 Functional qualification is deferred.
+
+## Arbitration and polling
+
+See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, address polling and replay restrictions.

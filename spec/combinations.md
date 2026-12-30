@@ -28,3 +28,7 @@ See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred
 ## Mixed-address transactions
 
 See [repeated START chains, per-byte stretching and NACK control](combined_transfer.md).
+
+## Arbitration and polling
+
+See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, address polling and replay restrictions.

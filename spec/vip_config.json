@@ -64,7 +64,8 @@
     "i2c_arp_inventory_seq",
     "i2c_chain_seq",
     "i2c_arp_directed_seq",
-    "i2c_combined_transfer_seq"
+    "i2c_combined_transfer_seq",
+    "i2c_retry_combined_seq"
   ],
   "monitor_extension": "Ten-bit restart association",
   "responder_api": "reply_to",

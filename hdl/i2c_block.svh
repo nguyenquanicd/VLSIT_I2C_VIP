@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-task automatic put_checked(input bit [7:0] value,output int unsigned err);
+task automatic put_checked(input bit [7:0] value,output int unsigned err,input bit strict_lines=0);
   logic q;
   err=0;
   for(int i=7;i>=0;i--) begin
     sda_low=!value[i]; tick(); scl_low=0; wait_high();
+    if(strict_lines && ($isunknown(sda) || (!value[i] && sda!==0))) begin err=5; return; end
     if(value[i] && sda!==1) begin err=3; return; end
     scl_low=1; tick();
   end
   cycle_bit(1,q);
-  if(q!==0) err=2;
+  if(strict_lines && $isunknown(q)) err=5;
+  else if(q!==0) err=2;
 endtask
 
 task automatic transfer_block(
@@ -331,14 +333,16 @@ task automatic segment_start(output int unsigned code);
   sda_low=1; tick(); scl_low=1; tick();
 endtask
 
-task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$],reads[$],
+task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$],reads[$],
     input int unsigned lengths[$],input logic [7:0] outgoing[$],
     input int unsigned budget,output logic [7:0] incoming[$],
-    output int unsigned counts[$],completed,status);
+    output int unsigned counts[$],completed,status,
+    input int unsigned extra_idle,output int unsigned elapsed,output bit data_phase,accepted_address);
   longint unsigned needed;
   int unsigned pos,rc;
   int selected;
   bit done;
+  elapsed=0; data_phase=0; accepted_address=0;
   incoming.delete(); counts.delete(); completed=0; status=1;
   if(!budget || !addresses.size() || addresses.size()!=ten.size() ||
      addresses.size()!=reads.size() || addresses.size()!=lengths.size()) return;
@@ -358,9 +362,9 @@ task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$
         // A high data bit within another transaction is not bus idle.
         // Observe a free interval on consecutive reference edges.
         begin
-          int free_samples;
+          longint unsigned free_samples;
           free_samples=0;
-          while(free_samples<2) begin
+          while(free_samples<64'd2+extra_idle) begin
             tick();
             if(!combined_busy && scl===1 && sda===1) free_samples++;
             else free_samples=0;
@@ -368,31 +372,33 @@ task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$
         end
         foreach(addresses[i]) begin
           int unsigned addr;
-          addr=addresses[i];
+          addr=addresses[i]; data_phase=0;
           if(!i) begin
             sda_low=1; tick(); scl_low=1; tick();
           end else segment_start(rc);
           if(rc) break;
           if(ten[i]) begin
             if(!reads[i] || selected!=int'(addr)) begin
-              put_checked({5'b11110,addr[9:8],1'b0},rc);
-              if(!rc) put_checked(addr[7:0],rc);
+              put_checked({5'b11110,addr[9:8],1'b0},rc,1);
+              if(!rc) put_checked(addr[7:0],rc,1);
+              if(!rc) accepted_address=1;
               if(!rc && reads[i]) segment_start(rc);
             end
-            if(!rc && reads[i]) put_checked({5'b11110,addr[9:8],1'b1},rc);
+            if(!rc && reads[i]) put_checked({5'b11110,addr[9:8],1'b1},rc,1);
             selected=addr;
           end else begin
             selected=-1;
-            put_checked({addr[6:0],reads[i]},rc);
+            put_checked({addr[6:0],reads[i]},rc,1);
           end
           if(rc) break;
+          accepted_address=1; data_phase=1;
           repeat(lengths[i]) begin
             if(reads[i]) begin
               logic [7:0] value;
               segment_read(counts[i]+1==lengths[i],value,rc);
               if(!rc) incoming.push_back(value);
             end else begin
-              put_checked(outgoing[pos],rc); pos++;
+              put_checked(outgoing[pos],rc,1); pos++;
             end
             if(rc) break;
             counts[i]++;
@@ -406,11 +412,48 @@ task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$
         end
         done=1;
       end
-      repeat(budget) sample_edge();
+      repeat(budget) begin sample_edge(); elapsed++; end
       wait(rst_n!==1);
     join_any
     disable fork;
   end join
   idle();
   status=rst_n!==1?6:done?rc:4;
+endtask
+
+task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$],reads[$],
+    input int unsigned lengths[$],input logic [7:0] outgoing[$],
+    input int unsigned budget,output logic [7:0] incoming[$],
+    output int unsigned counts[$],completed,status);
+  int unsigned elapsed;
+  bit data_phase,accepted_address;
+  combined_attempt(addresses,ten,reads,lengths,outgoing,budget,incoming,
+                   counts,completed,status,0,elapsed,data_phase,accepted_address);
+endtask
+
+// Each backoff entry permits one additional attempt. The common
+// deadline includes waiting for the winning transaction to finish.
+task automatic retry_combined(input int unsigned addresses[$],input bit ten[$],reads[$],
+    input int unsigned lengths[$],input logic [7:0] outgoing[$],
+    input int unsigned budget,backoff[$],input bit retry_address_nack,allow_replay,
+    output logic [7:0] incoming[$],output int unsigned counts[$],completed,
+    output int unsigned results[$],segments[$],elapsed_ticks[$],output int unsigned status);
+  int unsigned remaining,elapsed,extra;
+  bit data_phase,accepted_address;
+  results.delete(); segments.delete(); elapsed_ticks.delete();
+  counts.delete(); incoming.delete(); status=1; completed=0;
+  remaining=budget; extra=0;
+  forever begin
+    combined_attempt(addresses,ten,reads,lengths,outgoing,remaining,incoming,
+                     counts,completed,status,extra,elapsed,data_phase,accepted_address);
+    if(status==1) return;
+    results.push_back(status); segments.push_back(completed);
+    elapsed_ticks.push_back(elapsed);
+    if(results.size()>backoff.size()) return;
+    if(status!=3 && !(status==2 && retry_address_nack && !data_phase)) return;
+    if(accepted_address && !allow_replay) return;
+    if(elapsed>=remaining) begin status=4; return; end
+    remaining-=elapsed;
+    extra=backoff[results.size()-1];
+  end
 endtask
