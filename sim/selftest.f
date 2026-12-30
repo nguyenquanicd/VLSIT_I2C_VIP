@@ -6,6 +6,7 @@ hdl/i2c_checker.sv
 hdl/i2c_if.sv
 hdl/i2c_responder_if.sv
 hdl/i2c_advanced.sv
+hdl/i2c_profile.sv
 uvm/i2c_vip_pkg.sv
 selftest/tests/i2c_item_test.sv
 +incdir+selftest

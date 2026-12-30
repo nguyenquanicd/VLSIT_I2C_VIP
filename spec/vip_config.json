@@ -3,7 +3,7 @@
   "tag": "i2c",
   "protocol": "I2C",
   "scope": "7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss",
-  "deferred": "Use an external watchdog and mode clock. Address resolution policy, manufacturer command semantics and board-specific electrical parameters are external.",
+  "deferred": "Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate.",
   "outputs": {
     "scl_low": 1,
     "sda_low": 1
@@ -29,5 +29,6 @@
   },
   "responder": "Open-drain 7/10-bit target, repeated START, high-speed master-code recognition, clock stretching, PEC and nine-clock recovery",
   "role_extension": "Addressed target, stretch, repeated START, recovery, HS prefix and PEC",
-  "extensions": "SMBus command transport, Host Notify, Alert Response, PEC and RC timing"
+  "extensions": "SMBus command transport, Host Notify, Alert Response, PEC and RC timing",
+  "profile": "Timed SMBus, ARP discovery and named device commands"
 }

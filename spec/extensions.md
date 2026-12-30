@@ -6,7 +6,7 @@ Call smbus(op,target,cmd,outgoing,use_pec,incoming,status). Select QUICK_READ/WR
 
 ## Integration limits
 
-Use an external watchdog and mode clock. Address resolution policy, manufacturer command semantics and board-specific electrical parameters are external.
+Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate.
 
 Use the updated sim/i2c_vip.f from the repository root with UVM compiled first. Additional standalone interfaces and modules require explicit instantiation. The default UVM agent does not automatically enable them. Run standalone tasks only while their pins have no other active driver. Provide external reset and timeout handling.
 
@@ -20,3 +20,8 @@ Use the updated sim/i2c_vip.f from the repository root with UVM compiled first. 
 ## Reference and evidence
 
 Design reference — SMBus 3.2 and NXP UM10204. Development source only. Simulation, conformance, coverage, mutation and independent RTL qualification are NOT_RUN. Never substitute these stimulus utilities for a separately sourced RTL DUT.
+
+
+## Timed SMBus, ARP discovery and named device commands
+
+See the [profile API and configuration](profiles.md). Runtime qualification is deferred.

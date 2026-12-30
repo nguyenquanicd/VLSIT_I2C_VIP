@@ -22,7 +22,7 @@ Use externally resolved pins. The reference clock must exceed bus frequency. Pre
 
 ## Limits
 
-Use an external watchdog and mode clock. Address resolution policy, manufacturer command semantics and board-specific electrical parameters are external. See [extension API](extensions.md) for details. No qualification results.
+Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate. See [extension API](extensions.md) for details. No qualification results.
 
 ## Companion API
 
@@ -34,3 +34,8 @@ Use standalone interface tasks only with the corresponding driver quiescent, res
 ## Extended profile
 
 [SMBus command transport, Host Notify, Alert Response, PEC and RC timing](extensions.md). The extended profile documents optional modes beyond the baseline above. Verification is deferred.
+
+
+## Timed SMBus, ARP discovery and named device commands
+
+See the [profile API and configuration](profiles.md). Runtime qualification is deferred.

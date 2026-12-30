@@ -142,3 +142,63 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
   if(status!=3) begin sda_low=1; tick(); scl_low=0; wait_high(); end
   sda_low=0; scl_low=0; tick();
 endtask
+
+
+// Isolate disable fork from independent bus workers.
+task automatic smb_deadline(input smb_op_t op,input bit [6:0] target,
+    input byte unsigned cmd,input byte unsigned payload[$],input bit pec,
+    input time budget,output byte unsigned result[$],output int unsigned status);
+  bit done;
+  result.delete(); status=6;
+  if(!budget) return;
+  fork begin
+    fork
+      begin smbus(op,target,cmd,payload,pec,result,status); done=1; end
+      #(budget);
+    join_any
+    disable fork;
+  end join
+  if(!done) begin
+    sda_low=0; scl_low=0; result.delete(); status=6;
+  end
+endtask
+
+typedef struct {smb_op_t op; byte unsigned cmd; bit pec;} command_t;
+command_t manufacturer[string];
+task automatic named_command(input string key,input bit [6:0] addr,
+    input byte unsigned payload[$],input time budget,
+    output byte unsigned result[$],output int unsigned status);
+  command_t c;
+  if(!manufacturer.exists(key)) begin status=7; result.delete(); return; end
+  c=manufacturer[key];
+  smb_deadline(c.op,addr,c.cmd,payload,c.pec,budget,result,status);
+endtask
+
+// Pool is supplied in preference order and contains only unused addresses.
+task automatic arp_discover(input bit [6:0] pool[$],input time budget,
+    output bit [127:0] devices[bit [6:0]],output int unsigned status);
+  byte unsigned send_q[$],recv_q[$];
+  bit [127:0] udid;
+  bit used[bit [6:0]];
+  devices.delete();
+  foreach(pool[i]) begin
+    if(pool[i]<8 || pool[i]>=120 || pool[i] inside {8,12,7'h61} || used.exists(pool[i])) begin
+      status=1; return;
+    end
+    used[pool[i]]=1;
+  end
+  smb_deadline(SEND_BYTE,'h61,1,send_q,1,budget,recv_q,status);
+  if(status) return;
+  foreach(pool[i]) begin
+    send_q.delete();
+    smb_deadline(BLOCK_READ,'h61,3,send_q,1,budget,recv_q,status);
+    if(status==2) begin status=0; return; end
+    if(status) return;
+    if(recv_q.size()!=17) begin status=1; return; end
+    for(int j=0;j<16;j++) udid[127-8*j-:8]=recv_q[j];
+    send_q=recv_q; send_q[16]={pool[i],1'b1};
+    smb_deadline(BLOCK_WRITE,'h61,4,send_q,1,budget,recv_q,status);
+    if(status) return;
+    devices[pool[i]]=udid;
+  end
+endtask

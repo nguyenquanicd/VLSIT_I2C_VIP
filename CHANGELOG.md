@@ -15,3 +15,8 @@ Open-drain 7/10-bit target, repeated START, high-speed master-code recognition, 
 ## Unreleased extended profile
 
 SMBus command transport, Host Notify, Alert Response, PEC and RC timing. See [integration notes](spec/extensions.md).
+
+
+## Timed SMBus, ARP discovery and named device commands
+
+See the [profile API and configuration](spec/profiles.md). Runtime qualification is deferred.
