@@ -22,11 +22,15 @@ Use externally resolved pins. The reference clock must exceed bus frequency. Pre
 
 ## Limits
 
-No SMBus host-notify or analog mode switching. This source has no qualification evidence. It is stimulus and observation infrastructure. An external independent RTL implementation remains necessary for qualification.
-
+Use an external watchdog and mode clock. Address resolution policy, manufacturer command semantics and board-specific electrical parameters are external. See [extension API](extensions.md) for details. No qualification results.
 
 ## Companion API
 
 Use clear_bus before a transaction. hs_prefix emits the reserved code and releases both lines before a repeated START. Change the clock externally. The responder PEC utility takes bytes including address phases.
 
 Use standalone interface tasks only with the corresponding driver quiescent, reset released and an external timeout. Do not run a second service loop on the same pins.
+
+
+## Extended profile
+
+[SMBus command transport, Host Notify, Alert Response, PEC and RC timing](extensions.md). The extended profile documents optional modes beyond the baseline above. Verification is deferred.

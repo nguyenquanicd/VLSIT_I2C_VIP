@@ -10,3 +10,8 @@ Initial unverified initiator and pin monitor preview.
 ## Responder extension
 
 Open-drain 7/10-bit target, repeated START, high-speed master-code recognition, clock stretching, PEC and nine-clock recovery. [Integration and limitations](spec/responder.md). Verification deferred.
+
+
+## Unreleased extended profile
+
+SMBus command transport, Host Notify, Alert Response, PEC and RC timing. See [integration notes](spec/extensions.md).

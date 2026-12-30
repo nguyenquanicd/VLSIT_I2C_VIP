@@ -21,4 +21,9 @@ The initial single-role scope is extended below. This is an unqualified source e
 
 Addressed target, stretch, repeated START, recovery, HS prefix and PEC. Use clear_bus before a transaction. hs_prefix emits the reserved code and releases both lines before a repeated START. Change the clock externally. The responder PEC utility takes bytes including address phases.
 
-No analog HS switching or complete SMBus command stack. See [responder usage](responder.md).
+Use an external watchdog and mode clock. Address resolution policy, manufacturer command semantics and board-specific electrical parameters are external. See [responder usage](responder.md).
+
+
+## Extended profile
+
+[SMBus command transport, Host Notify, Alert Response, PEC and RC timing](extensions.md). The extended profile documents optional modes beyond the baseline above. Verification is deferred.

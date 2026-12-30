@@ -69,3 +69,76 @@ task automatic hs_prefix(input bit [2:0] master_id,output int unsigned status);
   if(status==2) status=0; else if(!status) status=2;
   sda_low=0; tick(); scl_low=0; wait_high();
 endtask
+
+
+typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WORD,
+              READ_BYTE,READ_WORD,PROCESS_CALL,BLOCK_WRITE,BLOCK_READ,
+              BLOCK_PROCESS_CALL,HOST_NOTIFY,ALERT_RESPONSE} smb_op_t;
+function automatic byte unsigned crc8_step(input byte unsigned prev,v);
+  byte unsigned b;
+  b=prev^v;
+  repeat(8) b=b[7]?(b<<1)^8'h07:b<<1;
+  return b;
+endfunction
+task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigned cmd,
+    input byte unsigned outgoing[$],input bit use_pec,
+    output byte unsigned incoming[$],output int unsigned status);
+  byte unsigned prefix[$],crc,v;
+  bit [6:0] addr;
+  logic ack;
+  bit dynamic_count,read_only;
+  int n;
+  status=0; incoming.delete(); addr=target; crc=0; n=0; dynamic_count=0;
+  read_only=op inside {RECEIVE_BYTE,QUICK_READ,ALERT_RESPONSE};
+  if(op==ALERT_RESPONSE) addr=7'h0c;
+  if(op==HOST_NOTIFY) addr=7'h08;
+  if(op inside {QUICK_READ,QUICK_WRITE}) use_pec=0;
+  if(op inside {SEND_BYTE,WRITE_BYTE,WRITE_WORD,READ_BYTE,READ_WORD,PROCESS_CALL,
+                BLOCK_WRITE,BLOCK_READ,BLOCK_PROCESS_CALL}) prefix.push_back(cmd);
+  if(op==HOST_NOTIFY) prefix.push_back({target,1'b0});
+  if(op inside {BLOCK_WRITE,BLOCK_PROCESS_CALL}) begin
+    if(!outgoing.size() || outgoing.size()>255) begin status=1; return; end
+    prefix.push_back(outgoing.size());
+  end
+  if((op==WRITE_BYTE && outgoing.size()!=1) ||
+     (op inside {WRITE_WORD,PROCESS_CALL,HOST_NOTIFY} && outgoing.size()!=2)) begin status=1; return; end
+  if(op inside {WRITE_BYTE,WRITE_WORD,PROCESS_CALL,HOST_NOTIFY,BLOCK_WRITE,BLOCK_PROCESS_CALL})
+    foreach(outgoing[i]) prefix.push_back(outgoing[i]);
+  case(op)
+    RECEIVE_BYTE,READ_BYTE,ALERT_RESPONSE:n=1;
+    READ_WORD,PROCESS_CALL:n=2;
+    BLOCK_READ,BLOCK_PROCESS_CALL:dynamic_count=1;
+    default:n=0;
+  endcase
+  sda_low=0; scl_low=0; wait_high();
+  if(sda!==1) begin status=3; return; end
+  sda_low=1; tick(); scl_low=1;
+  if(!read_only) begin
+    prefix.push_front({addr,1'b0});
+    foreach(prefix[i]) begin
+      put_checked(prefix[i],status); if(status) break;
+      crc=crc8_step(crc,prefix[i]);
+    end
+    if(!status && (n || dynamic_count)) begin
+      sda_low=0; tick(); scl_low=0; wait_high();
+      if(sda!==1) status=3;
+      else begin sda_low=1; tick(); scl_low=1; end
+    end else if(!status && use_pec) put_checked(crc,status);
+  end
+  if(!status && (read_only || n || dynamic_count)) begin
+    put_checked({addr,1'b1},status); crc=crc8_step(crc,{addr,1'b1});
+    if(dynamic_count && !status) begin
+      for(int j=7;j>=0;j--) cycle_bit(1,v[j]);
+      n=v; crc=crc8_step(crc,v); cycle_bit(n==0,ack);
+      if(!n) status=1;
+    end
+    for(int i=0;i<n+int'(use_pec) && !status;i++) begin
+      for(int j=7;j>=0;j--) cycle_bit(1,v[j]);
+      cycle_bit(i+1==n+int'(use_pec),ack);
+      if(i<n) begin incoming.push_back(v); crc=crc8_step(crc,v); end
+      else if(v!=crc) status=5;
+    end
+  end
+  if(status!=3) begin sda_low=1; tick(); scl_low=0; wait_high(); end
+  sda_low=0; scl_low=0; tick();
+endtask
