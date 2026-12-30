@@ -71,9 +71,21 @@ task automatic hs_prefix(input bit [2:0] master_id,output int unsigned status);
 endtask
 
 
-typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WORD,
-              READ_BYTE,READ_WORD,PROCESS_CALL,BLOCK_WRITE,BLOCK_READ,
-              BLOCK_PROCESS_CALL,HOST_NOTIFY,ALERT_RESPONSE} smb_op_t;
+typedef i2c_service_types::smb_op_t smb_op_t;
+localparam smb_op_t QUICK_WRITE=i2c_service_types::QUICK_WRITE;
+localparam smb_op_t QUICK_READ=i2c_service_types::QUICK_READ;
+localparam smb_op_t SEND_BYTE=i2c_service_types::SEND_BYTE;
+localparam smb_op_t RECEIVE_BYTE=i2c_service_types::RECEIVE_BYTE;
+localparam smb_op_t WRITE_BYTE=i2c_service_types::WRITE_BYTE;
+localparam smb_op_t WRITE_WORD=i2c_service_types::WRITE_WORD;
+localparam smb_op_t READ_BYTE=i2c_service_types::READ_BYTE;
+localparam smb_op_t READ_WORD=i2c_service_types::READ_WORD;
+localparam smb_op_t PROCESS_CALL=i2c_service_types::PROCESS_CALL;
+localparam smb_op_t BLOCK_WRITE=i2c_service_types::BLOCK_WRITE;
+localparam smb_op_t BLOCK_READ=i2c_service_types::BLOCK_READ;
+localparam smb_op_t BLOCK_PROCESS_CALL=i2c_service_types::BLOCK_PROCESS_CALL;
+localparam smb_op_t HOST_NOTIFY=i2c_service_types::HOST_NOTIFY;
+localparam smb_op_t ALERT_RESPONSE=i2c_service_types::ALERT_RESPONSE;
 function automatic byte unsigned crc8_step(input byte unsigned prev,v);
   byte unsigned b;
   b=prev^v;

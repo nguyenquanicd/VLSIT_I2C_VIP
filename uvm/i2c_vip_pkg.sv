@@ -4,6 +4,7 @@ package i2c_vip_pkg;
   `include "uvm_macros.svh"
   `include "i2c_item.svh"
   `include "i2c_cfg.svh"
+  `include "i2c_services.svh"
   `include "i2c_driver.svh"
   `include "i2c_monitor.svh"
   `include "i2c_coverage.svh"

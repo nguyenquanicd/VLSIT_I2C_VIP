@@ -1,0 +1,35 @@
+# I2C sequenced operations
+
+Select operations from i2c_service_types. The deadline and ARP calls take a time budget. Provide an address inventory for silent devices. Keep the outer watchdog longer than the command budget.
+
+## Example inside a UVM task
+
+```systemverilog
+i2c_smbus_seq s = new();
+s.command.p_op=i2c_service_types::READ_BYTE;
+s.command.p_target='h32;
+s.command.p_cmd=1;
+s.command.p_use_pec=1;
+s.start(agent.sequencer);
+```
+
+[Service commands](../uvm/i2c_services.svh)
+
+| Sequence | Inputs | In/out | Outputs |
+|---|---|---|---|
+| i2c_clear_bus_seq | — | — | p_released |
+| i2c_smbus_seq | p_op, p_target, p_cmd, p_outgoing, p_use_pec | — | p_incoming, p_status |
+| i2c_smb_deadline_seq | p_op, p_target, p_cmd, p_payload, p_pec, p_budget | — | p_result, p_status |
+| i2c_named_command_seq | p_key, p_addr, p_payload, p_budget | — | p_result, p_status |
+| i2c_arp_discover_seq | p_pool, p_budget | — | p_devices, p_status |
+| i2c_arp_allocate_seq | p_candidates, p_budget | — | p_devices, p_status |
+| i2c_arp_inventory_seq | p_allowed, p_occupied, p_budget | — | p_assigned, p_status |
+
+## Dependent operations
+
+Queue distinct i2c_item instances or the corresponding command classes (replace the final _seq with _cmd) in i2c_chain_seq.requests. The sequence locks the sequencer, clones each request and stores the completed copy in results. Override prepare_step to consume earlier results before sending the next request. first_error is zero based and defaults to −1. Set stop_on_error to zero to continue after a device error. Reset or watchdog abort always stops the chain.
+
+Each service uses the existing active driver's hooks and watchdog. Configure all arguments explicitly. Use command.completion and command.status first. Output and in/out arguments may be stale after cancellation. Inspect protocol fields for device outcomes. Sequencer ownership does not imply a continuous chip select or a bus lock.
+
+
+Runtime qualification remains deferred.

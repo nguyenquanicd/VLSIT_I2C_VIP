@@ -53,5 +53,15 @@
     "repeated_end",
     "header_ack"
   ],
-  "injection": "UNKNOWN_ENABLE"
+  "injection": "UNKNOWN_ENABLE",
+  "service_sequences": [
+    "i2c_clear_bus_seq",
+    "i2c_smbus_seq",
+    "i2c_smb_deadline_seq",
+    "i2c_named_command_seq",
+    "i2c_arp_discover_seq",
+    "i2c_arp_allocate_seq",
+    "i2c_arp_inventory_seq",
+    "i2c_chain_seq"
+  ]
 }

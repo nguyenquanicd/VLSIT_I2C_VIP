@@ -41,3 +41,8 @@ Observed fields include read_en, ten_bit, restarted, repeated_end, header_ack. T
 - [uvm/i2c_monitor.svh](../uvm/i2c_monitor.svh)
 - [uvm/i2c_vip_pkg.sv](../uvm/i2c_vip_pkg.sv)
 - [uvm/seq/i2c_library.svh](../uvm/seq/i2c_library.svh)
+
+
+## Sequenced operations
+
+See [multi-step UVM operations](services.md) for command fields and an example.
