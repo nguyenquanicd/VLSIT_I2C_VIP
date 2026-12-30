@@ -14,4 +14,11 @@ Write prefix followed by read_count placeholders. Reads replace the trailing ent
 
 Status 0 indicates task completion, 1 rejects an invalid option or length, 2 reports a bus or frame error, 3 reports busy or arbitration loss, and 4 reports reset or watchdog expiry. Inspect responses and words after the sequence finishes. A partial result following reset is invalid. Increase cfg.max_cycles for long transfers.
 
-Deferred scope — Controller only, no high speed master code, SMBus extensions or bus recovery. This is an unqualified source extension. Pin samples are available through monitor.samples. They do not constitute a protocol decoder or compliance evidence.
+The initial single-role scope is extended below. This is an unqualified source extension. Pin samples are available through monitor.samples. They do not constitute a protocol decoder or compliance evidence.
+
+
+## Updated scope
+
+Addressed target, stretch, repeated START, recovery, HS prefix and PEC. Use clear_bus before a transaction. hs_prefix emits the reserved code and releases both lines before a repeated START. Change the clock externally. The responder PEC utility takes bytes including address phases.
+
+No analog HS switching or complete SMBus command stack. See [responder usage](responder.md).

@@ -3,7 +3,7 @@
   "tag": "i2c",
   "protocol": "I2C",
   "scope": "7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss",
-  "deferred": "Controller only, no high speed master code, SMBus extensions or bus recovery",
+  "deferred": "No analog HS switching or complete SMBus command stack.",
   "outputs": {
     "scl_low": 1,
     "sda_low": 1
@@ -26,5 +26,7 @@
     "opt_addr": "32",
     "opt_ten_bit": "0",
     "opt_read_count": "0"
-  }
+  },
+  "responder": "Open-drain 7/10-bit target, repeated START, high-speed master-code recognition, clock stretching, PEC and nine-clock recovery",
+  "role_extension": "Addressed target, stretch, repeated START, recovery, HS prefix and PEC"
 }

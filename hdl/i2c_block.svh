@@ -50,3 +50,22 @@ task automatic transfer_block(
   sda_low=0; scl_low=0; tick();
   end
 endtask
+
+
+task automatic clear_bus(output bit released);
+  sda_low=0; scl_low=0; wait_high();
+  repeat(9) begin
+    if(sda===1) break;
+    scl_low=1; tick(); scl_low=0; wait_high();
+  end
+  scl_low=1; tick(); sda_low=1; tick(); scl_low=0; wait_high();
+  sda_low=0; tick(); released=sda===1;
+endtask
+task automatic hs_prefix(input bit [2:0] master_id,output int unsigned status);
+  sda_low=0; scl_low=0; wait_high();
+  if(sda!==1) begin status=3; return; end
+  sda_low=1; tick(); scl_low=1;
+  put_checked({5'b00001,master_id},status);
+  if(status==2) status=0; else if(!status) status=2;
+  sda_low=0; tick(); scl_low=0; wait_high();
+endtask

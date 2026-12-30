@@ -2,7 +2,7 @@
 
 **Development preview · NOT_RUN · no approved gates**
 
-7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss. Deferred scope includes Controller only, no high speed master code, SMBus extensions or bus recovery.
+7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss. See [current limits](spec/responder.md).
 
 [Draft contract](spec/i2c_vip_spec.md) · [Interface and transfer task](hdl/i2c_if.sv) · [Active example](examples/quickstart/i2c_quickstart.sv) · [Passive example](examples/passive/i2c_passive.sv)
 
@@ -17,3 +17,13 @@ The preview configuration documents the source interface. It has not been approv
 ## Extended transfers
 
 [Block API, protocol options and limitations](spec/block_api.md) · Development source, verification deferred.
+
+
+## Responder extension
+
+Open-drain 7/10-bit target, repeated START, high-speed master-code recognition, clock stretching, PEC and nine-clock recovery. [Integration and limitations](spec/responder.md). Verification deferred.
+
+
+Use clear_bus before a transaction. hs_prefix emits the reserved code and releases both lines before a repeated START. Change the clock externally. The responder PEC utility takes bytes including address phases.
+
+**Current limits** — No analog HS switching or complete SMBus command stack.
