@@ -22,7 +22,13 @@ class i2c_driver extends uvm_driver #(i2c_item);
           do cfg.vif.tick(); while(cfg.vif.rst_n!==1);
           fork
             begin
-              if(req.extended_mode)
+              if(req.inj!=i2c_item::NO_FAULT) begin
+                cfg.vif.idle();
+                req.exp_chk_id=i2c_chk_pkg::FAULT_ID;
+                cfg.vif.sda_low='x;
+                cfg.vif.tick();
+                cfg.vif.idle();
+              end else if(req.extended_mode)
                 cfg.vif.transfer_block(req.opt_addr, req.opt_ten_bit, req.opt_read_count,
                                        req.words,req.masks,req.responses,req.status);
               else cfg.vif.transfer(req.addr, req.data, req.read_en, req.result);

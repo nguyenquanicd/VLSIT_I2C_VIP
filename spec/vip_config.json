@@ -36,5 +36,22 @@
   "peer_features": "SMBus ARP responder with UDID arbitration",
   "peer_constraints": "Connect resolved open-drain lines with pull-ups. Give each target a distinct UDID and reserve the ARP address.",
   "decoder": "START, repeated START and 10-bit segments",
-  "decoder_config": "Sample resolved open-drain SCL and SDA. The reference must resolve START, STOP and each clock transition."
+  "decoder_config": "Sample resolved open-drain SCL and SDA. The reference must resolve START, STOP and each clock transition.",
+  "stimulus_classes": [
+    "i2c_block_seq",
+    "i2c_read_seq",
+    "i2c_write_seq",
+    "i2c_combined_seq",
+    "i2c_ten_bit_seq",
+    "i2c_seven_bit_seq",
+    "i2c_error_seq"
+  ],
+  "observed_coverpoints": [
+    "read_en",
+    "ten_bit",
+    "restarted",
+    "repeated_end",
+    "header_ack"
+  ],
+  "injection": "UNKNOWN_ENABLE"
 }

@@ -11,4 +11,8 @@ interface i2c_checker(
     scl_low |-> !scl) else $error(i2c_chk_pkg::CHECK_ID);
   c_i2c_activity: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
     $rose(scl) || (scl && $changed(sda)));
-endinterface
+  a_i2c_002: assert property (@(posedge clk) disable iff (rst_n!==1'b1)
+     (1) |-> (!$isunknown({scl_low,sda_low}))) else $error(i2c_chk_pkg::FAULT_ID);
+   c_i2c_fault_condition: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
+     (1));
+ endinterface
