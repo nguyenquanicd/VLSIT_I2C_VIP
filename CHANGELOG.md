@@ -57,3 +57,10 @@ See [multi-step UVM operations](spec/services.md) for command fields and an exam
 A ten-bit read header must match the upper bits of the acknowledged prior ten-bit address. Missing lower address bytes after an acknowledged write header, mismatched prefixes and unknown SDA samples are malformed. STOP clears the remembered address.
 
 Runtime qualification remains deferred.
+
+
+## Address phase policy
+
+The target stretches SCL during the address reply. In ticket mode a matching address emits an early request with needs_reply set. Reply code bit zero selects NACK when set. An acknowledged segment subsequently emits a separate completed observation with needs_reply clear. Filter these two event types before counting transactions. The ARP and high-speed prefix handlers keep their own policy.
+
+See [response policy and reset behavior](spec/responder.md).

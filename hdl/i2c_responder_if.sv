@@ -2,6 +2,9 @@
 package i2c_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
   class packet;
+    longint unsigned ticket;
+    int unsigned epoch;
+    bit needs_reply;
     bit [63:0] address;
     bit [31:0] id,meta,code;
     bit write;
@@ -29,7 +32,11 @@ interface i2c_responder_if  (
   mailbox #(packet) replies=new();
   bit blocking_reply=0;
   bit running=0;
+  bit flush_on_reset=0;
   int unsigned reset_epoch=0;
+  bit ticket_mode=0;
+  event answer_available;
+  packet issued[longint unsigned],answers[longint unsigned];
   task automatic next_reply(output packet p);
     if(blocking_reply) replies.get(p);
     else if(!replies.try_get(p)) p=new();
@@ -136,7 +143,7 @@ interface i2c_responder_if  (
         endcase
       end
     end
-    requests.put(q);
+    notify_request(q);
   endtask
   task automatic respond();
     packet q,r;
@@ -154,7 +161,7 @@ interface i2c_responder_if  (
       end
       if(arp_enabled && !arp_valid) return;
       if(address_byte[7:3]==5'b00001) begin
-        q.meta=address_byte; requests.put(q);
+        q.meta=address_byte; notify_request(q);
         wait(scl===0); @(posedge scl); @(negedge scl);
         wait(scl===1 && sda===0); continue;
       end
@@ -165,7 +172,9 @@ interface i2c_responder_if  (
         if(!selected10) begin @(negedge scl); return; end
       end
       q.address=address; q.write=!rd;
-      @(negedge scl); scl_low=1; next_reply(r); sda_low=!r.code[0];
+      @(negedge scl); scl_low=1;
+      if(ticket_mode) request_reply(q,r); else next_reply(r);
+      sda_low=!r.code[0];
       repeat(r.delay_cycles+1) @(posedge clk); scl_low=0;
       @(posedge scl); @(negedge scl); sda_low=0;
       if(r.code[0]) return;
@@ -194,7 +203,7 @@ interface i2c_responder_if  (
         end
       join_any
       disable fork;
-      sda_low=0; requests.put(q);
+      sda_low=0; notify_request(q);
       if(!again) begin selected10=0; return; end
     end
   endtask
@@ -212,6 +221,49 @@ interface i2c_responder_if  (
       disable fork;
       idle();
       reset_epoch++;
+      issued.delete(); answers.delete();
+      if(flush_on_reset) discard_queued();
     end
+  endtask
+
+  longint unsigned last_ticket=0;
+  task automatic notify_request(input packet q,input bit reactive=0);
+    packet snapshot;
+    last_ticket++;
+    q.ticket=last_ticket; q.epoch=reset_epoch;
+    q.needs_reply=reactive;
+    snapshot=new q;
+    if(reactive) issued[q.ticket]=snapshot;
+    requests.put(snapshot);
+  endtask
+  function automatic void discard_queued();
+    packet old;
+    while(requests.try_get(old)) begin end
+    while(replies.try_get(old)) begin end
+
+  endfunction
+
+  // Accept only the actual published handle from this interface and epoch.
+  function automatic bit reply_to(input packet request,response);
+    packet snapshot;
+    longint unsigned key;
+    if(request==null || response==null || rst_n!==1 || !ticket_mode) return 0;
+    key=request.ticket;
+    if(!request.needs_reply || request.epoch!=reset_epoch || !issued.exists(key) ||
+       issued[key]!=request || answers.exists(key)) return 0;
+    snapshot=new response;
+    answers[key]=snapshot;
+    issued.delete(key);
+    ->answer_available;
+
+    return 1;
+  endfunction
+
+  task automatic request_reply(input packet q,output packet r);
+    notify_request(q,ticket_mode);
+    if(!ticket_mode) begin next_reply(r); return; end
+    while(!answers.exists(q.ticket)) @answer_available;
+    r=answers[q.ticket];
+    answers.delete(q.ticket);
   endtask
 endinterface

@@ -64,5 +64,7 @@
     "i2c_arp_inventory_seq",
     "i2c_chain_seq"
   ],
-  "monitor_extension": "Ten-bit restart association"
+  "monitor_extension": "Ten-bit restart association",
+  "responder_api": "reply_to",
+  "responder_policy": "Address phase policy"
 }
