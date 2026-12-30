@@ -19,3 +19,8 @@ See [advanced modes](modes.md), [profile API](profiles.md), [earlier extensions]
 ## Status
 
 Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+
+## SMBus ARP responder with UDID arbitration
+
+See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.

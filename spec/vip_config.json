@@ -32,5 +32,7 @@
   "extensions": "SMBus command transport, Host Notify, Alert Response, PEC and RC timing",
   "profile": "Timed SMBus, ARP discovery and named device commands",
   "advanced_modes": "SMBus ARP candidate probing and address allocation",
-  "combinations": "Inventory-based SMBus ARP without candidate probes"
+  "combinations": "Inventory-based SMBus ARP without candidate probes",
+  "peer_features": "SMBus ARP responder with UDID arbitration",
+  "peer_constraints": "Connect resolved open-drain lines with pull-ups. Give each target a distinct UDID and reserve the ARP address."
 }

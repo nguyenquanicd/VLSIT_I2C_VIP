@@ -66,15 +66,93 @@ interface i2c_responder_if  (
     scl_low=0; sda_low=0; selected10=0;
   endtask
 
+
+  bit arp_enabled,arp_resolved,arp_valid,arp_query;
+  bit [127:0] udid;
+  task automatic arp_transaction(input byte unsigned h,output bit repeated_start);
+    packet q;
+    byte unsigned v,bytes[$];
+    logic [7:0] field;
+    bit lost;
+    repeated_start=0;
+    q=new(); q.address='h61; q.write=!h[0];
+    if(h[0] && (!arp_query || arp_resolved)) begin @(negedge scl); return; end
+    acknowledge(1);
+    if(h[0]) begin
+      arp_query=0;
+      bytes='{8'hc2,8'h03,8'hc3,8'd17};
+      for(int j=15;j>=0;j--) bytes.push_back(udid[8*j+:8]);
+      bytes.push_back(arp_valid?{address[6:0],1'b1}:8'hff);
+      v=pec(bytes); bytes.push_back(v);
+      for(int i=3;i<bytes.size();i++) begin
+        q.data.push_back(bytes[i]);
+        for(int j=7;j>=0;j--) begin
+          sda_low=!bytes[i][j]; @(posedge scl);
+          if(bytes[i][j] && sda===0) begin lost=1; break; end
+          @(negedge scl);
+        end
+        if(lost) begin sda_low=0; q.code=3; break; end
+        sda_low=0; @(posedge scl);
+        if(sda!==0) break;
+        @(negedge scl);
+      end
+    end else begin
+      byte unsigned cmd;
+      bit match;
+      arp_query=0; bytes.push_back(h);
+      read_octet(field); cmd=field; q.meta=cmd;
+      bytes.push_back(cmd);
+      if(!(cmd inside {1,2,3,4})) begin acknowledge(0); return; end
+      if(cmd==3 && arp_resolved) begin acknowledge(0); return; end
+      acknowledge(1);
+      if(cmd==3) begin
+        arp_query=1;
+        forever begin
+          @(sda);
+          if(scl===1) begin repeated_start=sda===0; break; end
+        end
+        if(!repeated_start) arp_query=0;
+      end else begin
+        match=1;
+        if(cmd==4) begin
+          read_octet(field); bytes.push_back(field);
+          acknowledge(field==17); if(field!=17) return;
+          for(int j=15;j>=0;j--) begin
+            read_octet(field); bytes.push_back(field); q.data.push_back(field);
+            if(field!==udid[8*j+:8]) match=0;
+            acknowledge(match);
+          end
+          read_octet(field); v=field; bytes.push_back(v); q.data.push_back(v);
+          match&=v[0] && v[7:1]>=8 && v[7:1]<120;
+          acknowledge(match);
+        end
+        read_octet(field);
+        if(field!==pec(bytes)) begin q.code=5; match=0; end
+        acknowledge(match);
+        if(match) case(cmd)
+          1: arp_resolved=0;
+          2: begin arp_valid=0; arp_resolved=0; end
+          4: begin address=v[7:1]; arp_valid=1; arp_resolved=1; end
+        endcase
+      end
+    end
+    requests.put(q);
+  endtask
   task automatic respond();
     packet q,r;
-    wait(sda===0 && scl===1);
+    do @(negedge sda); while(scl!==1);
     forever begin
       logic [7:0] address_byte,v;
       bit matched,rd,again;
       q=new(); again=0;
       read_octet(address_byte);
       rd=address_byte[0];
+      if(arp_enabled && address_byte[7:1]==7'h61) begin
+        arp_transaction(address_byte,again);
+        if(again) continue;
+        return;
+      end
+      if(arp_enabled && !arp_valid) return;
       if(address_byte[7:3]==5'b00001) begin
         q.meta=address_byte; requests.put(q);
         wait(scl===0); @(posedge scl); @(negedge scl);
@@ -86,8 +164,8 @@ interface i2c_responder_if  (
         acknowledge(1); read_octet(v); selected10=(v==address[7:0]);
         if(!selected10) begin @(negedge scl); return; end
       end
-      q.address=address; q.write=!rd; next_reply(r);
-      @(negedge scl); scl_low=1; sda_low=!r.code[0];
+      q.address=address; q.write=!rd;
+      @(negedge scl); scl_low=1; next_reply(r); sda_low=!r.code[0];
       repeat(r.delay_cycles+1) @(posedge clk); scl_low=0;
       @(posedge scl); @(negedge scl); sda_low=0;
       if(r.code[0]) return;
