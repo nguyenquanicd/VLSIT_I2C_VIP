@@ -3,7 +3,7 @@
   "tag": "i2c",
   "protocol": "I2C",
   "scope": "7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss",
-  "deferred": "Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate.",
+  "deferred": "Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address.",
   "outputs": {
     "scl_low": 1,
     "sda_low": 1
@@ -30,5 +30,6 @@
   "responder": "Open-drain 7/10-bit target, repeated START, high-speed master-code recognition, clock stretching, PEC and nine-clock recovery",
   "role_extension": "Addressed target, stretch, repeated START, recovery, HS prefix and PEC",
   "extensions": "SMBus command transport, Host Notify, Alert Response, PEC and RC timing",
-  "profile": "Timed SMBus, ARP discovery and named device commands"
+  "profile": "Timed SMBus, ARP discovery and named device commands",
+  "advanced_modes": "SMBus ARP candidate probing and address allocation"
 }

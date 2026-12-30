@@ -202,3 +202,24 @@ task automatic arp_discover(input bit [6:0] pool[$],input time budget,
     devices[pool[i]]=udid;
   end
 endtask
+
+
+// Only probe addresses explicitly declared safe for Quick Write by the harness.
+task automatic arp_allocate(input bit[6:0] candidates[$],input time budget,
+    output bit [127:0] devices[bit[6:0]],output int unsigned status);
+  bit [6:0] free_pool[$];
+  bit seen[bit[6:0]];
+  byte unsigned empty[$],response[$];
+  status=1; devices.delete();
+  foreach(candidates[i]) begin
+    bit[6:0] a;
+    a=candidates[i];
+    if(a<8 || a>=120 || a inside {8,12,7'h61} || seen.exists(a)) continue;
+    seen[a]=1;
+    smb_deadline(QUICK_WRITE,a,0,empty,0,budget,response,status);
+    if(status==2) free_pool.push_back(a);
+    else if(status) return;
+  end
+  if(!free_pool.size()) begin status=8; return; end
+  arp_discover(free_pool,budget,devices,status);
+endtask

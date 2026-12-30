@@ -6,7 +6,7 @@ Connect i2c_mode_clock #(HZ) as a nominal three-tick bit reference. smb_deadline
 
 ## Integration
 
-Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate.
+Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address.
 
 Use sim/i2c_vip.f from the VIP root with the UVM library available. Instantiate optional interfaces explicitly. Assign one owner per driven signal and provide reset and a testbench timeout.
 
@@ -20,3 +20,8 @@ See [earlier extensions](extensions.md), [responder](responder.md) and [transfer
 ## Status
 
 Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+
+## SMBus ARP candidate probing and address allocation
+
+See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.

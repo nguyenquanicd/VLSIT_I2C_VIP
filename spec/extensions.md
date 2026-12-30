@@ -6,7 +6,7 @@ Call smbus(op,target,cmd,outgoing,use_pec,incoming,status). Select QUICK_READ/WR
 
 ## Integration limits
 
-Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate.
+Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address.
 
 Use the updated sim/i2c_vip.f from the repository root with UVM compiled first. Additional standalone interfaces and modules require explicit instantiation. The default UVM agent does not automatically enable them. Run standalone tasks only while their pins have no other active driver. Provide external reset and timeout handling.
 
@@ -25,3 +25,8 @@ Design reference — SMBus 3.2 and NXP UM10204. Development source only. Simulat
 ## Timed SMBus, ARP discovery and named device commands
 
 See the [profile API and configuration](profiles.md). Runtime qualification is deferred.
+
+
+## SMBus ARP candidate probing and address allocation
+
+See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.

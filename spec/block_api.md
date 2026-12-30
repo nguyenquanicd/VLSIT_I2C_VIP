@@ -21,7 +21,7 @@ The initial single-role scope is extended below. This is an unqualified source e
 
 Addressed target, stretch, repeated START, recovery, HS prefix and PEC. Use clear_bus before a transaction. hs_prefix emits the reserved code and releases both lines before a repeated START. Change the clock externally. The responder PEC utility takes bytes including address phases.
 
-Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate. See [responder usage](responder.md).
+Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address. See [responder usage](responder.md).
 
 
 ## Extended profile
@@ -32,3 +32,8 @@ Supply unused assignable addresses for dynamic ARP and device-specific register 
 ## Timed SMBus, ARP discovery and named device commands
 
 See the [profile API and configuration](profiles.md). Runtime qualification is deferred.
+
+
+## SMBus ARP candidate probing and address allocation
+
+See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.

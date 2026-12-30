@@ -20,3 +20,8 @@ SMBus command transport, Host Notify, Alert Response, PEC and RC timing. See [in
 ## Timed SMBus, ARP discovery and named device commands
 
 See the [profile API and configuration](spec/profiles.md). Runtime qualification is deferred.
+
+
+## SMBus ARP candidate probing and address allocation
+
+See the [advanced mode API and configuration](spec/modes.md). Runtime qualification is deferred.

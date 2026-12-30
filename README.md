@@ -26,7 +26,7 @@ Open-drain 7/10-bit target, repeated START, high-speed master-code recognition, 
 
 Use clear_bus before a transaction. hs_prefix emits the reserved code and releases both lines before a repeated START. Change the clock externally. The responder PEC utility takes bytes including address phases.
 
-**Current limits** — Supply unused assignable addresses for dynamic ARP and device-specific register semantics. Stretching and rise time reduce the effective rate.
+**Current limits** — Only list addresses known to tolerate Quick Write and acknowledge it when occupied. A silent device cannot be distinguished from an empty address.
 
 
 ## Extended profile
@@ -37,3 +37,8 @@ Use clear_bus before a transaction. hs_prefix emits the reserved code and releas
 ## Timed SMBus, ARP discovery and named device commands
 
 See the [profile API and configuration](spec/profiles.md). Runtime qualification is deferred.
+
+
+## SMBus ARP candidate probing and address allocation
+
+See the [advanced mode API and configuration](spec/modes.md). Runtime qualification is deferred.
