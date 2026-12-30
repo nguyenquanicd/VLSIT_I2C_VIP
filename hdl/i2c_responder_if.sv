@@ -76,6 +76,16 @@ interface i2c_responder_if  (
 
   bit arp_enabled,arp_resolved,arp_valid,arp_query;
   bit [127:0] udid;
+  bit [7:0] arp_command;
+  bit arp_persistent,arp_has_default,arp_random_id;
+  bit [6:0] arp_default_addr;
+  function automatic void reset_arp_state();
+    arp_resolved=0; arp_query=0;
+    if(arp_has_default) begin
+      address=arp_default_addr; arp_valid=1;
+    end else if(!arp_persistent) arp_valid=0;
+    if(arp_random_id) udid[31:0]=$urandom();
+  endfunction
   task automatic arp_transaction(input byte unsigned h,output bit repeated_start);
     packet q;
     byte unsigned v,bytes[$];
@@ -83,11 +93,12 @@ interface i2c_responder_if  (
     bit lost;
     repeated_start=0;
     q=new(); q.address='h61; q.write=!h[0];
-    if(h[0] && (!arp_query || arp_resolved)) begin @(negedge scl); return; end
+    if(h[0] && (!arp_query || (arp_command==3 && arp_resolved))) begin @(negedge scl); return; end
     acknowledge(1);
     if(h[0]) begin
       arp_query=0;
-      bytes='{8'hc2,8'h03,8'hc3,8'd17};
+      q.meta=arp_command;
+      bytes='{8'hc2,arp_command,8'hc3,8'd17};
       for(int j=15;j>=0;j--) bytes.push_back(udid[8*j+:8]);
       bytes.push_back(arp_valid?{address[6:0],1'b1}:8'hff);
       v=pec(bytes); bytes.push_back(v);
@@ -109,11 +120,14 @@ interface i2c_responder_if  (
       arp_query=0; bytes.push_back(h);
       read_octet(field); cmd=field; q.meta=cmd;
       bytes.push_back(cmd);
-      if(!(cmd inside {1,2,3,4})) begin acknowledge(0); return; end
+      if($isunknown(field) || (!(cmd inside {1,2,3,4}) &&
+           (!arp_valid || cmd[7:1]!=address[6:0] || cmd[7:1]<8))) begin
+          acknowledge(0); return;
+        end
       if(cmd==3 && arp_resolved) begin acknowledge(0); return; end
       acknowledge(1);
-      if(cmd==3) begin
-        arp_query=1;
+      if(cmd==3 || (cmd>=16 && cmd[0])) begin
+        arp_command=cmd; arp_query=1;
         forever begin
           @(sda);
           if(scl===1) begin repeated_start=sda===0; break; end
@@ -126,19 +140,24 @@ interface i2c_responder_if  (
           acknowledge(field==17); if(field!=17) return;
           for(int j=15;j>=0;j--) begin
             read_octet(field); bytes.push_back(field); q.data.push_back(field);
-            if(field!==udid[8*j+:8]) match=0;
-            acknowledge(match);
+            if(field!==udid[8*j+:8]) begin
+              acknowledge(0); return;
+            end
+            acknowledge(1);
           end
           read_octet(field); v=field; bytes.push_back(v); q.data.push_back(v);
-          match&=v[0] && v[7:1]>=8 && v[7:1]<120;
+          match&=!$isunknown(field) && v[0] && v[7:1]>=9 && v[7:1]<120 &&
+                 !(v[7:1] inside {12,7'h61});
           acknowledge(match);
+          if(!match) return;
         end
         read_octet(field);
         if(field!==pec(bytes)) begin q.code=5; match=0; end
         acknowledge(match);
         if(match) case(cmd)
           1: arp_resolved=0;
-          2: begin arp_valid=0; arp_resolved=0; end
+          2: reset_arp_state();
+          default: reset_arp_state();
           4: begin address=v[7:1]; arp_valid=1; arp_resolved=1; end
         endcase
       end

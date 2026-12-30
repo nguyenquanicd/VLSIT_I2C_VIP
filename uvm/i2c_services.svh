@@ -346,3 +346,44 @@ class i2c_chain_seq extends uvm_sequence #(i2c_item);
     unlock();
   endtask
 endclass
+
+class i2c_arp_directed_cmd extends i2c_service_item;
+  `uvm_object_utils(i2c_arp_directed_cmd)
+  bit [6:0] p_dest; // input
+  bit p_reset_device; // input
+  time p_budget; // input
+  bit [127:0] p_uid; // output
+  int unsigned p_status; // output
+  function new(string name="i2c_arp_directed_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_arp_directed_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_dest=src.p_dest;
+    p_reset_device=src.p_reset_device;
+    p_budget=src.p_budget;
+    p_uid=src.p_uid;
+    p_status=src.p_status;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_arp_directed_cmd other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    if(p_dest!==other.p_dest) return 0;
+    if(p_reset_device!==other.p_reset_device) return 0;
+    if(p_budget!==other.p_budget) return 0;
+    if(p_uid!==other.p_uid) return 0;
+    if(p_status!==other.p_status) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.arp_directed(p_dest,
+      p_reset_device,
+      p_budget,
+      p_uid,
+      p_status);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_arp_directed_cmd) i2c_arp_directed_seq;

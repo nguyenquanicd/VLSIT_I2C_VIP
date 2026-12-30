@@ -33,3 +33,8 @@ Each service uses the existing active driver's hooks and watchdog. Configure all
 
 
 Runtime qualification remains deferred.
+
+
+## Device discovery
+
+[Reconcile SMBus ARP leases and support directed discovery and reset](discovery.md).

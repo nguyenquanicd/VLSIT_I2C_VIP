@@ -242,14 +242,51 @@ endtask
 bit [127:0] leased[bit[6:0]];
 task automatic arp_inventory(input bit[127:0] allowed,occupied,
     input time budget,output bit[127:0] assigned[bit[6:0]],output int unsigned status);
-  bit [6:0] pool[$];
+
+  byte unsigned tx[$],rx[$];
+  bit [127:0] uid,available;
+  bit [6:0] chosen,reported;
+  bit seen[bit[127:0]];
   assigned.delete();
-  for(int i=9;i<120;i++) begin
-    if(!allowed[i] || occupied[i] || leased.exists(i[6:0]) ||
-       i inside {12,7'h61}) continue;
-    pool.push_back(i[6:0]);
+  available=allowed & ~occupied;
+  for(int i=0;i<128;i++)
+    if(i<9 || i>=120 || i inside {12,7'h61}) available[i]=0;
+  if(!available) begin status=8; return; end
+  smb_deadline(SEND_BYTE,'h61,1,tx,1,budget,rx,status);
+  if(status) return;
+  forever begin
+    tx.delete();
+    smb_deadline(BLOCK_READ,'h61,3,tx,1,budget,rx,status);
+    if(status==2) begin status=0; return; end
+    if(status) return;
+    if(rx.size()!=17 || !rx[16][0]) begin status=1; return; end
+    for(int j=0;j<16;j++) uid[127-8*j-:8]=rx[j];
+    if(seen.exists(uid)) begin status=9; return; end
+    seen[uid]=1;
+    reported=rx[16][7:1]; chosen=0;
+    foreach(leased[a])
+      if(leased[a]==uid && available[a]) begin chosen=a; break; end
+    if(!chosen && available[reported] && !leased.exists(reported)) chosen=reported;
+    if(!chosen) for(int i=9;i<120;i++)
+      if(available[i] && !leased.exists(i[6:0])) begin chosen=i[6:0]; break; end
+    if(!chosen) begin status=8; return; end
+    tx=rx; tx[16]={chosen,1'b1};
+    smb_deadline(BLOCK_WRITE,'h61,4,tx,1,budget,rx,status);
+    if(status) return;
+    for(int i=9;i<120;i++)
+      if(leased.exists(i[6:0]) && leased[i[6:0]]==uid) leased.delete(i[6:0]);
+    leased[chosen]=uid; assigned[chosen]=uid; available[chosen]=0;
   end
-  if(!pool.size()) begin status=8; return; end
-  arp_discover(pool,budget,assigned,status);
-  foreach(assigned[a]) leased[a]=assigned[a];
+endtask
+
+task automatic arp_directed(input bit [6:0] dest,input bit reset_device,
+    input time budget,output bit [127:0] uid,output int unsigned status);
+  byte unsigned tx[$],rx[$];
+  uid=0; status=1;
+  if(dest<9 || dest>=120 || dest inside {12,7'h61}) return;
+  smb_deadline(reset_device?SEND_BYTE:BLOCK_READ,7'h61,{dest,!reset_device},
+               tx,1,budget,rx,status);
+  if(status || reset_device) return;
+  if(rx.size()!=17 || rx[16]!={dest,1'b1}) begin status=1; return; end
+  for(int i=0;i<16;i++) uid[127-8*i-:8]=rx[i];
 endtask

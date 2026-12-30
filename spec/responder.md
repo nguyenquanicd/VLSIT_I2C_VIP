@@ -75,3 +75,8 @@ reply_to returns zero for a foreign, duplicate, stale or unissued handle. It cop
 ### Reset and ownership
 
 Each observation is a packet snapshot with a monotonically increasing ticket and the current reset epoch. The UVM post method copies its argument. Configure flush_on_reset before service to discard pending requests and queued responses at an asserted reset during service. This includes any keyed policies, AXI read replies, UART mirror or USB endpoint queues present in this interface. Configuration tables and mapped storage remain separate. The default retains queued traffic. Direct users can call discard_queued while service is quiescent. Runtime qualification remains deferred.
+
+
+## Device discovery
+
+[Reconcile SMBus ARP leases and support directed discovery and reset](discovery.md).

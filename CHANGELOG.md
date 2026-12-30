@@ -64,3 +64,8 @@ Runtime qualification remains deferred.
 The target stretches SCL during the address reply. In ticket mode a matching address emits an early request with needs_reply set. Reply code bit zero selects NACK when set. An acknowledged segment subsequently emits a separate completed observation with needs_reply clear. Filter these two event types before counting transactions. The ARP and high-speed prefix handlers keep their own policy.
 
 See [response policy and reset behavior](spec/responder.md).
+
+
+## Device discovery
+
+[Reconcile SMBus ARP leases and support directed discovery and reset](spec/discovery.md).
