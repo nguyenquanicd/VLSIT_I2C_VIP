@@ -34,5 +34,7 @@
   "advanced_modes": "SMBus ARP candidate probing and address allocation",
   "combinations": "Inventory-based SMBus ARP without candidate probes",
   "peer_features": "SMBus ARP responder with UDID arbitration",
-  "peer_constraints": "Connect resolved open-drain lines with pull-ups. Give each target a distinct UDID and reserve the ARP address."
+  "peer_constraints": "Connect resolved open-drain lines with pull-ups. Give each target a distinct UDID and reserve the ARP address.",
+  "decoder": "START, repeated START and 10-bit segments",
+  "decoder_config": "Sample resolved open-drain SCL and SDA. The reference must resolve START, STOP and each clock transition."
 }
