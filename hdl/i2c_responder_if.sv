@@ -44,6 +44,19 @@ interface i2c_responder_if  (
 
   bit [9:0] address=10'h20;
   bit ten_bit,selected10;
+  // Optional per-byte response timing. side[i][30:0] is the stretch
+  // interval, bit 31 requests a NACK on a received write byte.
+  bit byte_policy;
+  task automatic hold_byte(input packet r,input int unsigned index);
+    logic [31:0] policy;
+    if(!byte_policy) return;
+    policy=r.aux(index);
+    if(policy[30:0]) begin
+      scl_low=1;
+      repeat(policy[30:0]) @(posedge clk);
+      scl_low=0;
+    end
+  endtask
   task automatic read_octet(output logic [7:0] v);
     for(int i=7;i>=0;i--) begin @(posedge scl); v[i]=sda; end
   endtask
@@ -173,6 +186,7 @@ interface i2c_responder_if  (
       q=new(); again=0;
       read_octet(address_byte);
       rd=address_byte[0];
+      if(ten_bit && address_byte!=={5'b11110,address[9:8],1'b1}) selected10=0;
       if(arp_enabled && address_byte[7:1]==7'h61) begin
         arp_transaction(address_byte,again);
         if(again) continue;
@@ -196,21 +210,36 @@ interface i2c_responder_if  (
       sda_low=!r.code[0];
       repeat(r.delay_cycles+1) @(posedge clk); scl_low=0;
       @(posedge scl); @(negedge scl); sda_low=0;
-      if(r.code[0]) return;
+      if(r.code[0]) begin selected10=0; return; end
       fork
         begin
           if(rd) begin
             foreach(r.data[i]) begin
+              sda_low=!r.data[i][7];
+              hold_byte(r,i);
               for(int j=7;j>=0;j--) begin
                 sda_low=!r.data[i][j]; @(posedge scl); @(negedge scl);
               end
               sda_low=0; @(posedge scl);
+              q.data.push_back(r.data[i]&32'hff);
+              q.side.push_back({31'b0,sda}); q.count++;
               if(sda!==0) break;
               @(negedge scl);
             end
           end else forever begin
-            read_octet(v); q.data.push_back(v);
-            acknowledge(!r.count || q.data.size()<=r.count);
+            logic [31:0] policy;
+            bit accept_byte;
+            read_octet(v);
+            policy=r.aux(q.data.size());
+            accept_byte=(!r.count || q.data.size()<r.count) &&
+                        !(byte_policy && policy[31]);
+            @(negedge scl); sda_low=accept_byte;
+            hold_byte(r,q.data.size());
+            @(posedge scl);
+            q.side.push_back({31'b0,sda});
+            q.data.push_back(v); q.count++;
+            @(negedge scl); sda_low=0;
+            if(!accept_byte) begin q.code[1]=1; break; end
           end
           wait(1'b0);
         end
@@ -222,7 +251,7 @@ interface i2c_responder_if  (
         end
       join_any
       disable fork;
-      sda_low=0; notify_request(q);
+      scl_low=0; sda_low=0; notify_request(q);
       if(!again) begin selected10=0; return; end
     end
   endtask

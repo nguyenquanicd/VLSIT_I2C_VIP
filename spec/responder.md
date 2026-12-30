@@ -16,7 +16,7 @@ Declare peer as i2c_vip_pkg::i2c_responder. The enclosing test owns phase object
 
 ## Response policy
 
-Use i2c_responder_pkg::packet for exchanges. The fields data, mask and side are 32-bit queues. Transfer ownership after posting. The default next_reply policy consumes a preloaded bus.replies entry or returns an empty zero-delay packet. Set blocking_reply only when a policy is ready to supply packets before their deadline. Missing data reads as zero. A reset cancels the in-flight task. Legacy queue contents persist by default. Set flush_on_reset to discard stale policy entries.
+Use i2c_responder_pkg::packet for exchanges. The fields data, mask and side are 32-bit queues. Transfer ownership after posting. The default next_reply policy consumes a preloaded bus.replies entry or returns an empty zero-delay packet. Set blocking_reply only when a policy is ready to supply packets before their deadline. Queue enough bytes for each read. After exhausting its data the responder releases SDA. A reset cancels the in-flight task. Legacy queue contents persist by default. Set flush_on_reset to discard stale policy entries.
 
 Use externally resolved pins. The reference clock must exceed bus frequency. Preload a response per address phase. Call pec with the complete byte stream including addresses. Call recover_bus only when service is stopped.
 
@@ -80,3 +80,7 @@ Each observation is a packet snapshot with a monotonically increasing ticket and
 ## Device discovery
 
 [Reconcile SMBus ARP leases and support directed discovery and reset](discovery.md).
+
+## Mixed-address transactions
+
+See [repeated START chains, per-byte stretching and NACK control](combined_transfer.md).

@@ -19,3 +19,7 @@ See [combined transfers](combinations.md), [advanced modes](modes.md), [profile 
 ## Status
 
 Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+## Mixed-address transactions
+
+See [repeated START chains, per-byte stretching and NACK control](combined_transfer.md).

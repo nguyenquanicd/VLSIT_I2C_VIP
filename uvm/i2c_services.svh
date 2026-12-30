@@ -387,3 +387,64 @@ class i2c_arp_directed_cmd extends i2c_service_item;
   endtask
 endclass
 typedef i2c_service_seq #(i2c_arp_directed_cmd) i2c_arp_directed_seq;
+
+class i2c_combined_transfer_cmd extends i2c_service_item;
+  `uvm_object_utils(i2c_combined_transfer_cmd)
+  int unsigned p_addresses[$]; // input
+  bit p_ten[$]; // input
+  bit p_reads[$]; // input
+  int unsigned p_lengths[$]; // input
+  logic [7:0] p_outgoing[$]; // input
+  int unsigned p_budget; // input
+  logic [7:0] p_incoming[$]; // output
+  int unsigned p_counts[$]; // output
+  int unsigned p_completed; // output
+  int unsigned p_status; // output
+  function new(string name="i2c_combined_transfer_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_combined_transfer_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_addresses=src.p_addresses;
+    p_ten=src.p_ten;
+    p_reads=src.p_reads;
+    p_lengths=src.p_lengths;
+    p_outgoing=src.p_outgoing;
+    p_budget=src.p_budget;
+    p_incoming=src.p_incoming;
+    p_counts=src.p_counts;
+    p_completed=src.p_completed;
+    p_status=src.p_status;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_combined_transfer_cmd other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    if(p_addresses!==other.p_addresses) return 0;
+    if(p_ten!==other.p_ten) return 0;
+    if(p_reads!==other.p_reads) return 0;
+    if(p_lengths!==other.p_lengths) return 0;
+    if(p_outgoing!==other.p_outgoing) return 0;
+    if(p_budget!==other.p_budget) return 0;
+    if(p_incoming!==other.p_incoming) return 0;
+    if(p_counts!==other.p_counts) return 0;
+    if(p_completed!==other.p_completed) return 0;
+    if(p_status!==other.p_status) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.combined_transfer(p_addresses,
+      p_ten,
+      p_reads,
+      p_lengths,
+      p_outgoing,
+      p_budget,
+      p_incoming,
+      p_counts,
+      p_completed,
+      p_status);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_combined_transfer_cmd) i2c_combined_transfer_seq;

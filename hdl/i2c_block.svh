@@ -290,3 +290,115 @@ task automatic arp_directed(input bit [6:0] dest,input bit reset_device,
   if(rx.size()!=17 || rx[16]!={dest,1'b1}) begin status=1; return; end
   for(int i=0;i<16;i++) uid[127-8*i-:8]=rx[i];
 endtask
+
+
+// Enter and leave with SCL low. Do not drive a falling edge after losing
+// arbitration on the receiver's final NACK.
+task automatic segment_read(input bit final_byte,output logic [7:0] value,
+                            output int unsigned code);
+  code=0;
+  for(int j=7;j>=0;j--) begin
+    cycle_bit(1,value[j]);
+    if($isunknown(value[j])) begin code=5; return; end
+  end
+  sda_low=!final_byte; tick(); scl_low=0; wait_high();
+  if(final_byte && sda!==1) begin code=sda===0?3:5; return; end
+  scl_low=1; tick(); sda_low=0;
+endtask
+
+// Track observed START/STOP edges even between active service calls.
+bit combined_busy=0;
+always @(sda or negedge rst_n) begin
+  if(rst_n!==1) combined_busy=0;
+  else if(scl===1 && !$isunknown(sda)) combined_busy=!sda;
+end
+
+task automatic segment_start(output int unsigned code);
+  code=0; sda_low=0; tick(); scl_low=0; wait_high();
+  if(sda!==1) begin code=sda===0?3:5; return; end
+  sda_low=1; tick(); scl_low=1; tick();
+endtask
+
+task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$],reads[$],
+    input int unsigned lengths[$],input logic [7:0] outgoing[$],
+    input int unsigned budget,output logic [7:0] incoming[$],
+    output int unsigned counts[$],completed,status);
+  longint unsigned needed;
+  int unsigned pos,rc;
+  int selected;
+  bit done;
+  incoming.delete(); counts.delete(); completed=0; status=1;
+  if(!budget || !addresses.size() || addresses.size()!=ten.size() ||
+     addresses.size()!=reads.size() || addresses.size()!=lengths.size()) return;
+  needed=0;
+  foreach(addresses[i]) begin
+    if(addresses[i]>(ten[i]?1023:127) || (reads[i] && !lengths[i])) return;
+    if(!reads[i]) needed+=lengths[i];
+  end
+  if(needed!=outgoing.size()) return;
+  foreach(outgoing[j]) if($isunknown(outgoing[j])) return;
+  repeat(addresses.size()) counts.push_back(0);
+  pos=0; selected=-1; rc=0;
+  fork begin
+    fork
+      begin
+        idle();
+        // A high data bit within another transaction is not bus idle.
+        // Observe a free interval on consecutive reference edges.
+        begin
+          int free_samples;
+          free_samples=0;
+          while(free_samples<2) begin
+            tick();
+            if(!combined_busy && scl===1 && sda===1) free_samples++;
+            else free_samples=0;
+          end
+        end
+        foreach(addresses[i]) begin
+          int unsigned addr;
+          addr=addresses[i];
+          if(!i) begin
+            sda_low=1; tick(); scl_low=1; tick();
+          end else segment_start(rc);
+          if(rc) break;
+          if(ten[i]) begin
+            if(!reads[i] || selected!=int'(addr)) begin
+              put_checked({5'b11110,addr[9:8],1'b0},rc);
+              if(!rc) put_checked(addr[7:0],rc);
+              if(!rc && reads[i]) segment_start(rc);
+            end
+            if(!rc && reads[i]) put_checked({5'b11110,addr[9:8],1'b1},rc);
+            selected=addr;
+          end else begin
+            selected=-1;
+            put_checked({addr[6:0],reads[i]},rc);
+          end
+          if(rc) break;
+          repeat(lengths[i]) begin
+            if(reads[i]) begin
+              logic [7:0] value;
+              segment_read(counts[i]+1==lengths[i],value,rc);
+              if(!rc) incoming.push_back(value);
+            end else begin
+              put_checked(outgoing[pos],rc); pos++;
+            end
+            if(rc) break;
+            counts[i]++;
+          end
+          if(rc) break;
+          completed++;
+        end
+        if(rc==0 || rc==2) begin
+          sda_low=1; tick(); scl_low=0; wait_high(); sda_low=0; tick();
+          if(sda!==1) rc=5;
+        end
+        done=1;
+      end
+      repeat(budget) sample_edge();
+      wait(rst_n!==1);
+    join_any
+    disable fork;
+  end join
+  idle();
+  status=rst_n!==1?6:done?rc:4;
+endtask

@@ -69,3 +69,7 @@ See [response policy and reset behavior](spec/responder.md).
 ## Device discovery
 
 [Reconcile SMBus ARP leases and support directed discovery and reset](spec/discovery.md).
+
+## Mixed-address transactions
+
+See [repeated START chains, per-byte stretching and NACK control](spec/combined_transfer.md).

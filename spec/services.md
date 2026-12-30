@@ -38,3 +38,7 @@ Runtime qualification remains deferred.
 ## Device discovery
 
 [Reconcile SMBus ARP leases and support directed discovery and reset](discovery.md).
+
+## Mixed-address transactions
+
+See [repeated START chains, per-byte stretching and NACK control](combined_transfer.md).

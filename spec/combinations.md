@@ -24,3 +24,7 @@ Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN
 ## SMBus ARP responder with UDID arbitration
 
 See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.
+
+## Mixed-address transactions
+
+See [repeated START chains, per-byte stretching and NACK control](combined_transfer.md).
