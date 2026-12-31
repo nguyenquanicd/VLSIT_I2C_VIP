@@ -24,3 +24,7 @@ Use a separate configuration for traffic that assigns different semantics to ide
 
 
 Runtime qualification remains NOT_RUN.
+
+## Scripted packet error checking
+
+See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). Runtime qualification remains NOT_RUN.

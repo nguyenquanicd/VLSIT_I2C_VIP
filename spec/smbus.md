@@ -65,3 +65,7 @@ See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confi
 ## Passive SMBus
 
 See [Reconstruct registered SMBus commands and PEC from passive I2C segments](passive_smbus.md). Runtime qualification remains NOT_RUN.
+
+## Scripted packet error checking
+
+See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). Runtime qualification remains NOT_RUN.

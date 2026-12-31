@@ -55,3 +55,7 @@ Functional qualification is deferred.
 ## Arbitration and polling
 
 See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, address polling and replay restrictions.
+
+## Scripted packet error checking
+
+See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). Runtime qualification remains NOT_RUN.

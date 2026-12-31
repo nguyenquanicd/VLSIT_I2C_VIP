@@ -405,18 +405,22 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
     input int unsigned lengths[$],input logic [7:0] outgoing[$],
     input int unsigned budget,output logic [7:0] incoming[$],
     output int unsigned counts[$],completed,status,
-    input int unsigned extra_idle,output int unsigned elapsed,output bit data_phase,accepted_address);
+    input int unsigned extra_idle,output int unsigned elapsed,output bit data_phase,accepted_address,
+    input bit use_pec=0);
   longint unsigned needed;
   int unsigned pos,rc;
   int selected;
   bit done;
+  byte unsigned crc;
   elapsed=0; data_phase=0; accepted_address=0;
   incoming.delete(); counts.delete(); completed=0; status=1;
   if(!budget || !addresses.size() || addresses.size()!=ten.size() ||
      addresses.size()!=reads.size() || addresses.size()!=lengths.size()) return;
-  needed=0;
+  needed=0; crc=0;
   foreach(addresses[i]) begin
     if(addresses[i]>(ten[i]?1023:127) || (reads[i] && !lengths[i])) return;
+    if(use_pec && (ten[i] || $isunknown(addresses[i]) ||
+       addresses[i]!=addresses[0] || !lengths[i])) return;
     if(!reads[i]) needed+=lengths[i];
   end
   if(needed!=outgoing.size()) return;
@@ -457,24 +461,39 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
           end else begin
             selected=-1;
             put_checked({addr[6:0],reads[i]},rc,1);
+            if(use_pec && !rc) crc=crc8_step(crc,{addr[6:0],reads[i]});
           end
           if(rc) break;
           accepted_address=1; data_phase=1;
           repeat(lengths[i]) begin
             if(reads[i]) begin
               logic [7:0] value;
-              segment_read(counts[i]+1==lengths[i],value,rc);
-              if(!rc) incoming.push_back(value);
+              segment_read(counts[i]+1==lengths[i] &&
+                           !(use_pec && i+1==addresses.size()),value,rc);
+              if(!rc) begin
+                incoming.push_back(value);
+                if(use_pec) crc=crc8_step(crc,value);
+              end
             end else begin
-              put_checked(outgoing[pos],rc,1); pos++;
+              put_checked(outgoing[pos],rc,1);
+              if(use_pec && !rc) crc=crc8_step(crc,outgoing[pos]);
+              pos++;
             end
             if(rc) break;
             counts[i]++;
           end
           if(rc) break;
+          if(use_pec && i+1==addresses.size()) begin
+            if(reads[i]) begin
+              logic [7:0] received_pec;
+              segment_read(1,received_pec,rc);
+              if(!rc && received_pec!==crc) rc=7;
+            end else put_checked(crc,rc,1);
+            if(rc) break;
+          end
           completed++;
         end
-        if(rc==0 || rc==2) begin
+        if(rc inside {0,2,7}) begin
           sda_low=1; tick(); scl_low=0; wait_high(); sda_low=0; tick();
           if(sda!==1) rc=5;
         end
@@ -492,11 +511,11 @@ endtask
 task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$],reads[$],
     input int unsigned lengths[$],input logic [7:0] outgoing[$],
     input int unsigned budget,output logic [7:0] incoming[$],
-    output int unsigned counts[$],completed,status);
+    output int unsigned counts[$],completed,status,input bit use_pec=0);
   int unsigned elapsed;
   bit data_phase,accepted_address;
   combined_attempt(addresses,ten,reads,lengths,outgoing,budget,incoming,
-                   counts,completed,status,0,elapsed,data_phase,accepted_address);
+                   counts,completed,status,0,elapsed,data_phase,accepted_address,use_pec);
 endtask
 
 // Each backoff entry permits one additional attempt. The common
