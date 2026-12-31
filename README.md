@@ -116,3 +116,7 @@ See [Run I2C high speed master codes and repeated START transfers in one window]
 ## High-speed retry
 
 See [Retry mixed I2C transfers with a fresh High-speed master code](spec/hs_retry.md). Runtime qualification remains NOT_RUN.
+
+## Combined retry with PEC
+
+See [Retain PEC through retries of combined I2C segment lists](spec/retry_pec.md). Runtime qualification remains NOT_RUN.

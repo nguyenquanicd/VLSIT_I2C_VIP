@@ -25,3 +25,7 @@ The example sends a command and a two-byte word, then reads a two-byte response.
 
 
 Runtime qualification remains NOT_RUN.
+
+## Combined retry with PEC
+
+See [Retain PEC through retries of combined I2C segment lists](retry_pec.md). Runtime qualification remains NOT_RUN.

@@ -542,7 +542,7 @@ task automatic retry_combined(input int unsigned addresses[$],input bit ten[$],r
     input int unsigned budget,backoff[$],input bit retry_address_nack,allow_replay,
     output logic [7:0] incoming[$],output int unsigned counts[$],completed,
     output int unsigned results[$],segments[$],elapsed_ticks[$],output int unsigned status,
-    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1);
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,input bit use_pec=0);
   int unsigned remaining,elapsed,extra;
   bit data_phase,accepted_address;
   results.delete(); segments.delete(); elapsed_ticks.delete();
@@ -550,7 +550,7 @@ task automatic retry_combined(input int unsigned addresses[$],input bit ten[$],r
   remaining=budget; extra=0;
   forever begin
     combined_attempt(addresses,ten,reads,lengths,outgoing,remaining,incoming,
-                     counts,completed,status,extra,elapsed,data_phase,accepted_address,0,
+                     counts,completed,status,extra,elapsed,data_phase,accepted_address,use_pec,
                      hs_master,prefix_ticks,hs_ticks);
     if(status==1) return;
     results.push_back(status); segments.push_back(completed);
