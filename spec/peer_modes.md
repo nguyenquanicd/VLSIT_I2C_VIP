@@ -31,3 +31,7 @@ See [SMBus command and target integration](smbus.md) for block counts, PEC, 32-b
 ## Arbitration and polling
 
 See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, address polling and replay restrictions.
+
+## Pointer-based target
+
+See [register and EEPROM policies](pointer_target.md) for immediate writes, repeated START reads, page programming and ACK polling.

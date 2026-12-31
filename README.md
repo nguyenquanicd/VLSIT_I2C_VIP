@@ -92,3 +92,7 @@ See [managed ARP](spec/managed_arp.md) for UDID-specific reservations, directed 
 ## Base pin checks
 
 See the [property inventory](spec/pin_checks.md) for strict_pins configuration, signal assumptions and runtime status.
+
+## Pointer-based target
+
+See [register and EEPROM policies](spec/pointer_target.md) for immediate writes, repeated START reads, page programming and ACK polling.

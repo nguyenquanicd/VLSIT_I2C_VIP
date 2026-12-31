@@ -54,3 +54,7 @@ See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, addre
 ## Managed address reservations
 
 See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confirmation and recovery after interrupted assignment.
+
+## Pointer-based target
+
+See [register and EEPROM policies](pointer_target.md) for immediate writes, repeated START reads, page programming and ACK polling.

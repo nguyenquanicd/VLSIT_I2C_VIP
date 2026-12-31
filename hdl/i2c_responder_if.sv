@@ -407,6 +407,125 @@ interface i2c_responder_if  (
     q.code=1; notify_request(q);
   endtask
 
+  // Optional register or STOP-programmed page target.
+  typedef longint unsigned pointer_t;
+  logic [7:0] storage[pointer_t];
+  logic [7:0] storage_fill=8'hff;
+  bit storage_enabled,storage_on_stop,storage_lsb_first,storage_protected;
+  int unsigned pointer_bytes,storage_wait_cycles;
+  pointer_t storage_capacity,page_bytes,storage_pointer;
+  realtime program_ns=0,busy_until=0;
+  longint unsigned storage_reads,storage_writes,busy_nacks,discarded_pages;
+
+  function automatic void configure_storage(input int unsigned width_bytes,
+      input pointer_t capacity,input pointer_t page=0,
+      input bit on_stop=0,input realtime write_ns=0,input bit lsb_first=0);
+    if(running || width_bytes<1 || width_bytes>4 || !capacity ||
+       capacity>(64'd1<<(8*width_bytes)) || page>capacity ||
+       write_ns<0 || (!on_stop && write_ns!=0))
+      $fatal(1,"Invalid I2C storage geometry or timing");
+    if(page!=0) begin
+      if(capacity%page!=0) $fatal(1,"I2C pages must divide capacity");
+    end
+    storage_enabled=1; storage_capacity=capacity; pointer_bytes=width_bytes;
+    page_bytes=page; storage_on_stop=on_stop; program_ns=write_ns;
+    storage_pointer=0; storage_lsb_first=lsb_first;
+  endfunction
+
+  function automatic pointer_t advance_pointer(input pointer_t ptr,input bit writing);
+    if(writing && page_bytes!=0) begin
+      if(ptr%page_bytes==page_bytes-1) return ptr-(page_bytes-1);
+    end
+    return (ptr+1==storage_capacity)?0:ptr+1;
+  endfunction
+
+  task automatic storage_hold();
+    if(storage_wait_cycles) begin
+      scl_low=1;
+      repeat(storage_wait_cycles) @(posedge clk);
+      scl_low=0;
+    end
+  endtask
+
+  // Enter on the rising edge of the last address bit. Preserve the
+  // existing repeated START handoff to the common address decoder.
+  task automatic storage_segment(input packet q,output bit again);
+    logic [7:0] staged[pointer_t];
+    pointer_t candidate,write_base;
+    int unsigned received;
+    bit restart;
+    restart=0; again=0; candidate=0; received=0; write_base=storage_pointer;
+    if($realtime<busy_until) begin
+      busy_nacks++; q.code[0]=1;
+      acknowledge(0); notify_request(q); return;
+    end
+    @(negedge scl); sda_low=1; storage_hold();
+    @(posedge scl); @(negedge scl); sda_low=0;
+    fork begin
+      fork
+        begin
+          logic [7:0] v;
+          bit accept_byte,is_pointer;
+          if(q.write) forever begin
+            read_octet(v);
+            is_pointer=received<pointer_bytes;
+            accept_byte=!$isunknown(v);
+            if(is_pointer) begin
+              if(storage_lsb_first) candidate|=pointer_t'(v)<<(8*received);
+              else candidate=(candidate<<8)|pointer_t'(v);
+              if(received+1==pointer_bytes && candidate>=storage_capacity) accept_byte=0;
+            end else if(storage_protected) accept_byte=0;
+            @(negedge scl); sda_low=accept_byte; storage_hold();
+            @(posedge scl);
+            q.data.push_back(v); q.side.push_back({31'b0,sda}); q.count++;
+            if(accept_byte) begin
+              if(is_pointer) begin
+                received++;
+                if(received==pointer_bytes) begin
+                  storage_pointer=candidate; write_base=candidate;
+                end
+              end else begin
+                if(storage_on_stop) staged[storage_pointer]=v;
+                else begin storage[storage_pointer]=v; storage_writes++; end
+                storage_pointer=advance_pointer(storage_pointer,1);
+              end
+            end else q.code[1]=1;
+            @(negedge scl); sda_low=0;
+            if(!accept_byte) break;
+          end else forever begin
+            v=storage.exists(storage_pointer)?storage[storage_pointer]:storage_fill;
+            sda_low=!v[7]; storage_hold();
+            for(int j=7;j>=0;j--) begin
+              sda_low=!v[j]; @(posedge scl); @(negedge scl);
+            end
+            sda_low=0; @(posedge scl);
+            q.data.push_back(v); q.side.push_back({31'b0,sda}); q.count++;
+            storage_pointer=advance_pointer(storage_pointer,0); storage_reads++;
+            if(sda!==0) break;
+            @(negedge scl);
+          end
+          wait(1'b0);
+        end
+        forever begin
+          @(sda);
+          if(scl===1 && !$isunknown(sda)) begin restart=!sda; break; end
+        end
+      join_any
+      disable fork;
+    end join
+    scl_low=0; sda_low=0; again=restart;
+    if(received && received<pointer_bytes) q.code[2]=1;
+    if(staged.num()) begin
+      if(restart) begin
+        discarded_pages++; q.code[3]=1; storage_pointer=write_base;
+      end else if(rst_n===1) begin
+        foreach(staged[k]) begin storage[k]=staged[k]; storage_writes++; end
+        busy_until=$realtime+program_ns;
+      end
+    end
+    notify_request(q);
+  endtask
+
   task automatic respond();
     packet q,r;
     smb_context prior;
@@ -436,7 +555,13 @@ interface i2c_responder_if  (
       if(address_byte[7:3]==5'b00001) begin
         q.meta=address_byte; notify_request(q);
         wait(scl===0); @(posedge scl); @(negedge scl);
-        wait(scl===1 && sda===0); continue;
+        // A master-code NACK can be followed by a repeated START or STOP.
+        forever begin
+          @(sda);
+          if(scl===1 && sda===1) return;
+          if(scl===1 && sda===0) break;
+        end
+        continue;
       end
       matched=ten_bit?(address_byte[7:1]=={5'b11110,address[9:8]} && (!rd || selected10)):address_byte[7:1]==address[6:0];
       if(!matched) begin @(negedge scl); return; end
@@ -450,6 +575,11 @@ interface i2c_responder_if  (
         if(!selected10) begin @(negedge scl); return; end
       end
       q.address=address; q.write=!rd;
+      if(storage_enabled) begin
+        storage_segment(q,again);
+        if(again) continue;
+        selected10=0; return;
+      end
       @(negedge scl); scl_low=1;
       if(ticket_mode) request_reply(q,r); else next_reply(r);
       sda_low=!r.code[0];
@@ -503,6 +633,8 @@ interface i2c_responder_if  (
 
   task automatic serve();
     if(running) $fatal(1,"Responder already active");
+    if(storage_enabled && (smb_enabled || arp_enabled || ticket_mode || blocking_reply))
+      $fatal(1,"I2C storage owns replies. Disable SMBus, ARP and reactive modes");
     running=1;
     idle();
     forever begin
@@ -514,6 +646,7 @@ interface i2c_responder_if  (
       disable fork;
       idle();
       smb_alert_pending=0;
+      storage_pointer=0; busy_until=0;
       reset_epoch++;
       issued.delete(); answers.delete();
       if(flush_on_reset) discard_queued();
