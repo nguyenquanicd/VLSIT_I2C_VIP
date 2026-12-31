@@ -701,6 +701,9 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
   int unsigned p_polls[$]; // output
   int unsigned p_completed; // output
   int unsigned p_elapsed_ticks; // output
+  int p_hs_master=-1;
+  int unsigned p_prefix_ticks=1,p_hs_ticks=1;
+  bit p_poll_high_speed=1;
   int unsigned p_status; // output
   function new(string name="i2c_pointer_transfer_cmd");
     super.new(name);
@@ -727,6 +730,9 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
     p_polls=src.p_polls;
     p_completed=src.p_completed;
     p_elapsed_ticks=src.p_elapsed_ticks;
+    p_hs_master=src.p_hs_master;
+    p_prefix_ticks=src.p_prefix_ticks; p_hs_ticks=src.p_hs_ticks;
+    p_poll_high_speed=src.p_poll_high_speed;
     p_status=src.p_status;
   endfunction
   virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
@@ -749,7 +755,9 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
     if(p_chunks!==other.p_chunks) return 0;
     if(p_polls!==other.p_polls) return 0;
     if(p_completed!==other.p_completed) return 0;
-    if(p_elapsed_ticks!==other.p_elapsed_ticks) return 0;
+    if(p_elapsed_ticks!==other.p_elapsed_ticks || p_hs_master!==other.p_hs_master ||
+       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks ||
+       p_poll_high_speed!==other.p_poll_high_speed) return 0;
     if(p_status!==other.p_status) return 0;
     return super.do_compare(rhs,comparer);
   endfunction
@@ -772,7 +780,7 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
       p_polls,
       p_completed,
       p_elapsed_ticks,
-      p_status);
+      p_status,p_hs_master,p_prefix_ticks,p_hs_ticks,p_poll_high_speed);
     status=p_status;
   endtask
 endclass

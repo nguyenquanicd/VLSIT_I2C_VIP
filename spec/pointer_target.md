@@ -40,3 +40,7 @@ These policies supply stimulus. Device-specific page behavior and timing require
 ## Controller pointer transfers
 
 See [controller API and sequence](pointer_controller.md) for pointer byte order, write handling and repeated START reads.
+
+## High-speed pointer and page access
+
+See [Run I2C pointer access and page polling with High-speed signaling](hs_pointer.md). Runtime qualification remains NOT_RUN.

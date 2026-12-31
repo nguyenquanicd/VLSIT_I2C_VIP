@@ -120,3 +120,7 @@ See [Retry mixed I2C transfers with a fresh High-speed master code](spec/hs_retr
 ## Combined retry with PEC
 
 See [Retain PEC through retries of combined I2C segment lists](spec/retry_pec.md). Runtime qualification remains NOT_RUN.
+
+## High-speed pointer and page access
+
+See [Run I2C pointer access and page polling with High-speed signaling](spec/hs_pointer.md). Runtime qualification remains NOT_RUN.

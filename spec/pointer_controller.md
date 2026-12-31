@@ -28,3 +28,7 @@ Status 0 indicates completion, 1 invalid input, 2 NACK, 3 arbitration loss, 4 de
 ```
 
 Size the UVM driver watchdog for the entire operation. Runtime qualification remains NOT_RUN.
+
+## High-speed pointer and page access
+
+See [Run I2C pointer access and page polling with High-speed signaling](hs_pointer.md). Runtime qualification remains NOT_RUN.

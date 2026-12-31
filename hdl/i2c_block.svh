@@ -592,7 +592,9 @@ task automatic pointer_transfer(input int unsigned target,input bit ten_bit,rd,
     input longint unsigned capacity,input int unsigned page_bytes,length,
     input logic [7:0] payload[$],input int unsigned budget,poll_limit,poll_gap,
     output logic [7:0] incoming[$],output int unsigned chunks[$],polls[$],
-    output int unsigned completed,elapsed_ticks,status);
+    output int unsigned completed,elapsed_ticks,status,
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,
+    input bit poll_high_speed=1);
   int unsigned remaining;
   status=1; completed=0; elapsed_ticks=0;
   incoming.delete(); chunks.delete(); polls.delete();
@@ -626,7 +628,8 @@ task automatic pointer_transfer(input int unsigned target,input bit ten_bit,rd,
       ten.push_back(ten_bit); reads.push_back(1);
     end
     combined_attempt(addresses,ten,reads,sizes,bytes,remaining,received,
-                     counts,segments,status,0,used,data_phase,accepted);
+                     counts,segments,status,0,used,data_phase,accepted,0,
+                     hs_master,prefix_ticks,hs_ticks);
     elapsed_ticks+=used; remaining-=used;
     if(rd) incoming=received;
     if(status) return;
@@ -636,7 +639,8 @@ task automatic pointer_transfer(input int unsigned target,input bit ten_bit,rd,
       if(!remaining) begin status=4; return; end
       polls[$]++;
       combined_attempt('{target},'{ten_bit},'{0},'{0},{},remaining,received,
-                       counts,segments,status,poll_gap,used,data_phase,accepted);
+                       counts,segments,status,poll_gap,used,data_phase,accepted,0,
+                       poll_high_speed?hs_master:-1,prefix_ticks,hs_ticks);
       elapsed_ticks+=used; remaining-=used;
       if(!status) break;
       if(status!=2 || data_phase) return;
