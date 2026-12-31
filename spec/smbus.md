@@ -57,3 +57,7 @@ Enable smb_host_notify on one managed responder to accept the Host Notify addres
 For [SMBALERT# and ARA](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf) drive a shared open-drain alert net externally from each target's smb_alert_pending bit. Set that bit to signal an event. Use distinct target addresses and match smb_alert_pec with the controller PEC selection. Only pending targets acknowledge the read at 0Ch. They arbitrate while sending their own address. The winner clears pending on the final NACK. Other devices remain pending. Repeat ALERT_RESPONSE until the alert net releases. Address writes to 0Ch receive no ACK.
 
 Implementation only. Runtime qualification remains pending.
+
+## Managed address reservations
+
+See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confirmation and recovery after interrupted assignment.

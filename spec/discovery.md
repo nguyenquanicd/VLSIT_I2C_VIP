@@ -28,3 +28,7 @@ endtask
 ~~~
 
 UVM sequences include i2c_arp_directed_seq. Runtime qualification is pending.
+
+## Managed address reservations
+
+See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confirmation and recovery after interrupted assignment.

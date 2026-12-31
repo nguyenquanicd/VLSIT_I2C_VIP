@@ -65,9 +65,13 @@
     "i2c_chain_seq",
     "i2c_arp_directed_seq",
     "i2c_combined_transfer_seq",
-    "i2c_retry_combined_seq"
+    "i2c_retry_combined_seq",
+    "i2c_arp_managed_seq",
+    "i2c_arp_release_seq",
+    "i2c_arp_reconcile_seq"
   ],
   "monitor_extension": "Ten-bit restart association",
   "responder_api": "reply_to",
-  "responder_policy": "Address phase policy"
+  "responder_policy": "Address phase policy",
+  "managed_arp": "UDID reservations, directed confirmation, persistent pending assignments and ownership-checked release"
 }

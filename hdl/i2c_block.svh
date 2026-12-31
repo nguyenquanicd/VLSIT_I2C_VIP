@@ -200,6 +200,9 @@ task automatic named_command(input string key,input bit [6:0] addr,
   smb_deadline(c.op,addr,c.cmd,payload,c.pec,budget,result,status);
 endtask
 
+// The journal lives on the controller, outside a cancellable UVM command.
+bit [127:0] arp_pending[bit [6:0]];
+
 // Pool is supplied in preference order and contains only unused addresses.
 task automatic arp_discover(input bit [6:0] pool[$],input time budget,
     output bit [127:0] devices[bit [6:0]],output int unsigned status);
@@ -211,6 +214,7 @@ task automatic arp_discover(input bit [6:0] pool[$],input time budget,
     if(pool[i]<8 || pool[i]>=120 || pool[i] inside {8,12,7'h61} || used.exists(pool[i])) begin
       status=1; return;
     end
+    if(arp_pending.exists(pool[i])) begin status=10; return; end
     used[pool[i]]=1;
   end
   smb_deadline(SEND_BYTE,'h61,1,send_q,1,budget,recv_q,status);
@@ -241,6 +245,7 @@ task automatic arp_allocate(input bit[6:0] candidates[$],input time budget,
     bit[6:0] a;
     a=candidates[i];
     if(a<8 || a>=120 || a inside {8,12,7'h61} || seen.exists(a)) continue;
+    if(arp_pending.exists(a)) continue;
     seen[a]=1;
     smb_deadline(QUICK_WRITE,a,0,empty,0,budget,response,status);
     if(status==2) free_pool.push_back(a);
@@ -257,15 +262,61 @@ bit [127:0] leased[bit[6:0]];
 task automatic arp_inventory(input bit[127:0] allowed,occupied,
     input time budget,output bit[127:0] assigned[bit[6:0]],output int unsigned status);
 
+  bit [127:0] empty[bit [6:0]],missing;
+  inventory_pass(allowed,occupied,budget,0,empty,assigned,missing,status);
+endtask
+
+task automatic arp_managed(input bit [127:0] allowed,occupied,input time budget,
+    input bit [127:0] reservations[bit [6:0]],
+    output bit [127:0] assigned[bit [6:0]],pending[bit [6:0]],
+    output bit [127:0] missing,output int unsigned status);
+  inventory_pass(allowed,occupied,budget,1,reservations,assigned,missing,status);
+  pending=arp_pending;
+endtask
+
+// Call only after independent confirmation of removal. A stale request
+// cannot remove a lease subsequently acquired by a different target.
+task automatic arp_release(input bit [6:0] addr,input bit [127:0] expected_uid,
+    output int unsigned status);
+  status=10;
+  if(!leased.exists(addr) && !arp_pending.exists(addr)) return;
+  if(leased.exists(addr) && leased[addr]!=expected_uid) return;
+  if(arp_pending.exists(addr) && arp_pending[addr]!=expected_uid) return;
+  leased.delete(addr); arp_pending.delete(addr);
+  status=0;
+endtask
+
+task automatic inventory_pass(input bit [127:0] allowed,occupied,input time budget,
+    input bit managed,input bit [127:0] reservations[bit [6:0]],
+    output bit [127:0] assigned[bit [6:0]],output bit [127:0] missing,
+    output int unsigned status);
   byte unsigned tx[$],rx[$];
   bit [127:0] uid,available;
   bit [6:0] chosen,reported;
   bit seen[bit[127:0]];
-  assigned.delete();
+  bit [6:0] pinned[bit[127:0]];
+  bit [127:0] confirmed;
+  assigned.delete(); missing='0; status=1;
   available=allowed & ~occupied;
   for(int i=0;i<128;i++)
     if(i<9 || i>=120 || i inside {12,7'h61}) available[i]=0;
-  if(!available) begin status=8; return; end
+  if(managed) begin
+    if(!budget) return;
+    foreach(reservations[a]) begin
+      if(!available[a] || pinned.exists(reservations[a])) return;
+      if((leased.exists(a) && leased[a]!=reservations[a]) ||
+         (arp_pending.exists(a) && arp_pending[a]!=reservations[a])) begin
+        status=10; return;
+      end
+      pinned[reservations[a]]=a;
+      missing[a]=1;
+      available[a]=0;
+    end
+  end
+  foreach(arp_pending[a]) available[a]=0;
+  if(!available && !reservations.num() && !(managed && arp_pending.num())) begin
+    status=8; return;
+  end
   smb_deadline(SEND_BYTE,'h61,1,tx,1,budget,rx,status);
   if(status) return;
   forever begin
@@ -278,15 +329,32 @@ task automatic arp_inventory(input bit[127:0] allowed,occupied,
     if(seen.exists(uid)) begin status=9; return; end
     seen[uid]=1;
     reported=rx[16][7:1]; chosen=0;
-    foreach(leased[a])
+    // Retry an interrupted assignment at its original destination.
+    foreach(arp_pending[a]) if(arp_pending[a]==uid) begin
+      if(!managed || !allowed[a] || occupied[a] ||
+         (pinned.exists(uid) && pinned[uid]!=a)) begin status=10; return; end
+      chosen=a; break;
+    end
+    if(!chosen && pinned.exists(uid)) chosen=pinned[uid];
+    if(!chosen) foreach(leased[a])
       if(leased[a]==uid && available[a]) begin chosen=a; break; end
     if(!chosen && available[reported] && !leased.exists(reported)) chosen=reported;
     if(!chosen) for(int i=9;i<120;i++)
       if(available[i] && !leased.exists(i[6:0])) begin chosen=i[6:0]; break; end
     if(!chosen) begin status=8; return; end
     tx=rx; tx[16]={chosen,1'b1};
+    // A timeout or driver cancellation can occur after the target
+    // accepts its new address. Protect both old and new slots until known.
+    if(managed) arp_pending[chosen]=uid;
     smb_deadline(BLOCK_WRITE,'h61,4,tx,1,budget,rx,status);
     if(status) return;
+    if(managed) begin
+      arp_directed(chosen,0,budget,confirmed,status);
+      if(status) return;
+      if(confirmed!=uid) begin status=11; return; end
+      arp_pending.delete(chosen);
+      missing[chosen]=0;
+    end
     for(int i=9;i<120;i++)
       if(leased.exists(i[6:0]) && leased[i[6:0]]==uid) leased.delete(i[6:0]);
     leased[chosen]=uid; assigned[chosen]=uid; available[chosen]=0;
@@ -456,4 +524,25 @@ task automatic retry_combined(input int unsigned addresses[$],input bit ten[$],r
     remaining-=elapsed;
     extra=backoff[results.size()-1];
   end
+endtask
+
+
+// Reconcile a timed-out assignment without Prepare, Assign or Reset.
+task automatic arp_reconcile(input bit [6:0] addr,input time budget,
+    output bit [127:0] observed,output int unsigned status);
+  bit [127:0] expected_uid;
+  observed=0; status=1;
+  if(!budget) return;
+  status=10;
+  if(!arp_pending.exists(addr)) return;
+  expected_uid=arp_pending[addr];
+  arp_directed(addr,0,budget,observed,status);
+  if(status) return;
+  if(observed!=expected_uid) begin status=11; return; end
+  if(!arp_pending.exists(addr) || arp_pending[addr]!=expected_uid ||
+     (leased.exists(addr) && leased[addr]!=observed)) begin status=10; return; end
+  for(int i=9;i<120;i++)
+    if(leased.exists(i[6:0]) && leased[i[6:0]]==observed) leased.delete(i[6:0]);
+  leased[addr]=observed;
+  arp_pending.delete(addr);
 endtask

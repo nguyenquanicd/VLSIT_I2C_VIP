@@ -32,3 +32,7 @@ See [repeated START chains, per-byte stretching and NACK control](combined_trans
 ## Arbitration and polling
 
 See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, address polling and replay restrictions.
+
+## Managed address reservations
+
+See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confirmation and recovery after interrupted assignment.

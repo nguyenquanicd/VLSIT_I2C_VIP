@@ -534,3 +534,132 @@ class i2c_retry_combined_cmd extends i2c_service_item;
   endtask
 endclass
 typedef i2c_service_seq #(i2c_retry_combined_cmd) i2c_retry_combined_seq;
+
+
+class i2c_arp_managed_cmd extends i2c_service_item;
+  `uvm_object_utils(i2c_arp_managed_cmd)
+  bit [127:0] p_allowed; // input
+  bit [127:0] p_occupied; // input
+  time p_budget; // input
+  bit [127:0] p_reservations[bit [6:0]]; // input
+  bit [127:0] p_assigned[bit [6:0]]; // output
+  bit [127:0] p_pending[bit [6:0]]; // output
+  bit [127:0] p_missing; // output
+  int unsigned p_status; // output
+  function new(string name="i2c_arp_managed_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_arp_managed_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_allowed=src.p_allowed;
+    p_occupied=src.p_occupied;
+    p_budget=src.p_budget;
+    p_reservations=src.p_reservations;
+    p_assigned=src.p_assigned;
+    p_pending=src.p_pending;
+    p_missing=src.p_missing;
+    p_status=src.p_status;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_arp_managed_cmd other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    if(p_allowed!==other.p_allowed) return 0;
+    if(p_occupied!==other.p_occupied) return 0;
+    if(p_budget!==other.p_budget) return 0;
+    if(p_reservations.num()!=other.p_reservations.num()) return 0;
+    foreach(p_reservations[k]) if(!other.p_reservations.exists(k) || p_reservations[k]!==other.p_reservations[k]) return 0;
+    if(p_assigned.num()!=other.p_assigned.num()) return 0;
+    foreach(p_assigned[k]) if(!other.p_assigned.exists(k) || p_assigned[k]!==other.p_assigned[k]) return 0;
+    if(p_pending.num()!=other.p_pending.num()) return 0;
+    foreach(p_pending[k]) if(!other.p_pending.exists(k) || p_pending[k]!==other.p_pending[k]) return 0;
+    if(p_missing!==other.p_missing) return 0;
+    if(p_status!==other.p_status) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.arp_managed(p_allowed,
+      p_occupied,
+      p_budget,
+      p_reservations,
+      p_assigned,
+      p_pending,
+      p_missing,
+      p_status);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_arp_managed_cmd) i2c_arp_managed_seq;
+
+
+class i2c_arp_release_cmd extends i2c_service_item;
+  `uvm_object_utils(i2c_arp_release_cmd)
+  bit [6:0] p_addr; // input
+  bit [127:0] p_expected_uid; // input
+  int unsigned p_status; // output
+  function new(string name="i2c_arp_release_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_arp_release_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_addr=src.p_addr;
+    p_expected_uid=src.p_expected_uid;
+    p_status=src.p_status;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_arp_release_cmd other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    if(p_addr!==other.p_addr) return 0;
+    if(p_expected_uid!==other.p_expected_uid) return 0;
+    if(p_status!==other.p_status) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.arp_release(p_addr,
+      p_expected_uid,
+      p_status);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_arp_release_cmd) i2c_arp_release_seq;
+
+
+class i2c_arp_reconcile_cmd extends i2c_service_item;
+  `uvm_object_utils(i2c_arp_reconcile_cmd)
+  bit [6:0] p_addr; // input
+  time p_budget; // input
+  bit [127:0] p_observed; // output
+  int unsigned p_status; // output
+  function new(string name="i2c_arp_reconcile_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_arp_reconcile_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_addr=src.p_addr;
+    p_budget=src.p_budget;
+    p_observed=src.p_observed;
+    p_status=src.p_status;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_arp_reconcile_cmd other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    if(p_addr!==other.p_addr) return 0;
+    if(p_budget!==other.p_budget) return 0;
+    if(p_observed!==other.p_observed) return 0;
+    if(p_status!==other.p_status) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.arp_reconcile(p_addr,
+      p_budget,
+      p_observed,
+      p_status);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_arp_reconcile_cmd) i2c_arp_reconcile_seq;
