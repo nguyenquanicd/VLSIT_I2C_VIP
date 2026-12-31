@@ -36,3 +36,7 @@ The example selects address 50h, 64 KiB, 64-byte pages and a 5 ms busy interval.
 requests publishes one snapshot per matched segment, including pointer and rejected bytes. side records the sampled acknowledge bit. code bits 0 through 3 flag busy address rejection, rejected write byte, incomplete pointer and discarded page respectively. storage_reads counts transmitted bytes. storage_writes counts committed locations per update, including only the last value per address within one staged page. busy_nacks and discarded_pages count rejected polls and cancelled pages.
 
 These policies supply stimulus. Device-specific page behavior and timing require explicit configuration. Runtime qualification remains NOT_RUN.
+
+## Controller pointer transfers
+
+See [controller API and sequence](pointer_controller.md) for pointer byte order, write handling and repeated START reads.

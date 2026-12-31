@@ -663,3 +663,101 @@ class i2c_arp_reconcile_cmd extends i2c_service_item;
   endtask
 endclass
 typedef i2c_service_seq #(i2c_arp_reconcile_cmd) i2c_arp_reconcile_seq;
+
+
+class i2c_pointer_transfer_cmd extends i2c_service_item;
+  `uvm_object_utils(i2c_pointer_transfer_cmd)
+  int unsigned p_target; // input
+  bit p_ten_bit; // input
+  bit p_rd; // input
+  longint unsigned p_offset; // input
+  int unsigned p_pointer_bytes; // input
+  bit p_lsb_first; // input
+  longint unsigned p_capacity; // input
+  int unsigned p_page_bytes; // input
+  int unsigned p_length; // input
+  logic [7:0] p_payload[$]; // input
+  int unsigned p_budget; // input
+  int unsigned p_poll_limit; // input
+  int unsigned p_poll_gap; // input
+  logic [7:0] p_incoming[$]; // output
+  int unsigned p_chunks[$]; // output
+  int unsigned p_polls[$]; // output
+  int unsigned p_completed; // output
+  int unsigned p_elapsed_ticks; // output
+  int unsigned p_status; // output
+  function new(string name="i2c_pointer_transfer_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_pointer_transfer_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_target=src.p_target;
+    p_ten_bit=src.p_ten_bit;
+    p_rd=src.p_rd;
+    p_offset=src.p_offset;
+    p_pointer_bytes=src.p_pointer_bytes;
+    p_lsb_first=src.p_lsb_first;
+    p_capacity=src.p_capacity;
+    p_page_bytes=src.p_page_bytes;
+    p_length=src.p_length;
+    p_payload=src.p_payload;
+    p_budget=src.p_budget;
+    p_poll_limit=src.p_poll_limit;
+    p_poll_gap=src.p_poll_gap;
+    p_incoming=src.p_incoming;
+    p_chunks=src.p_chunks;
+    p_polls=src.p_polls;
+    p_completed=src.p_completed;
+    p_elapsed_ticks=src.p_elapsed_ticks;
+    p_status=src.p_status;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_pointer_transfer_cmd other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    if(p_target!==other.p_target) return 0;
+    if(p_ten_bit!==other.p_ten_bit) return 0;
+    if(p_rd!==other.p_rd) return 0;
+    if(p_offset!==other.p_offset) return 0;
+    if(p_pointer_bytes!==other.p_pointer_bytes) return 0;
+    if(p_lsb_first!==other.p_lsb_first) return 0;
+    if(p_capacity!==other.p_capacity) return 0;
+    if(p_page_bytes!==other.p_page_bytes) return 0;
+    if(p_length!==other.p_length) return 0;
+    if(p_payload!==other.p_payload) return 0;
+    if(p_budget!==other.p_budget) return 0;
+    if(p_poll_limit!==other.p_poll_limit) return 0;
+    if(p_poll_gap!==other.p_poll_gap) return 0;
+    if(p_incoming!==other.p_incoming) return 0;
+    if(p_chunks!==other.p_chunks) return 0;
+    if(p_polls!==other.p_polls) return 0;
+    if(p_completed!==other.p_completed) return 0;
+    if(p_elapsed_ticks!==other.p_elapsed_ticks) return 0;
+    if(p_status!==other.p_status) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.pointer_transfer(p_target,
+      p_ten_bit,
+      p_rd,
+      p_offset,
+      p_pointer_bytes,
+      p_lsb_first,
+      p_capacity,
+      p_page_bytes,
+      p_length,
+      p_payload,
+      p_budget,
+      p_poll_limit,
+      p_poll_gap,
+      p_incoming,
+      p_chunks,
+      p_polls,
+      p_completed,
+      p_elapsed_ticks,
+      p_status);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_pointer_transfer_cmd) i2c_pointer_transfer_seq;

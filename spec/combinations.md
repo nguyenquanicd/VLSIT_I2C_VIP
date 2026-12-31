@@ -40,3 +40,7 @@ See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confi
 ## Pointer-based target
 
 See [register and EEPROM policies](pointer_target.md) for immediate writes, repeated START reads, page programming and ACK polling.
+
+## Controller pointer transfers
+
+See [controller API and sequence](pointer_controller.md) for pointer byte order, write handling and repeated START reads.

@@ -546,3 +546,63 @@ task automatic arp_reconcile(input bit [6:0] addr,input time budget,
   leased[addr]=observed;
   arp_pending.delete(addr);
 endtask
+
+// Combined reads and page-safe writes. One deadline covers all STOPs
+// and address-only polls. Never replay a payload after a failed transfer.
+task automatic pointer_transfer(input int unsigned target,input bit ten_bit,rd,
+    input longint unsigned offset,input int unsigned pointer_bytes,input bit lsb_first,
+    input longint unsigned capacity,input int unsigned page_bytes,length,
+    input logic [7:0] payload[$],input int unsigned budget,poll_limit,poll_gap,
+    output logic [7:0] incoming[$],output int unsigned chunks[$],polls[$],
+    output int unsigned completed,elapsed_ticks,status);
+  int unsigned remaining;
+  status=1; completed=0; elapsed_ticks=0;
+  incoming.delete(); chunks.delete(); polls.delete();
+  if(!budget || !length || pointer_bytes<1 || pointer_bytes>4 ||
+     target>(ten_bit?1023:127) || !capacity ||
+     capacity>(64'd1<<(8*pointer_bytes)) || offset>=capacity ||
+     length>capacity-offset || length>32'h7ffffffb ||
+     (rd?payload.size()!=0:payload.size()!=length)) return;
+  if(page_bytes && page_bytes>capacity) return;
+  foreach(payload[i]) if($isunknown(payload[i])) return;
+  remaining=budget;
+  while(completed<length) begin
+    longint unsigned addr;
+    int unsigned n,used,segments,counts[$],addresses[$],sizes[$];
+    logic [7:0] bytes[$],received[$];
+    bit ten[$],reads[$],data_phase,accepted;
+    if(!remaining) begin status=4; return; end
+    addr=offset+completed; n=length-completed;
+    if(!rd && page_bytes) begin
+      int unsigned room;
+      room=page_bytes-addr%page_bytes;
+      if(n>room) n=room;
+    end
+    for(int j=0;j<pointer_bytes;j++)
+      bytes.push_back(addr>>(8*(lsb_first?j:pointer_bytes-1-j)));
+    if(!rd) for(int j=0;j<n;j++) bytes.push_back(payload[completed+j]);
+    addresses.push_back(target); sizes.push_back(bytes.size());
+    ten.push_back(ten_bit); reads.push_back(0);
+    if(rd) begin
+      addresses.push_back(target); sizes.push_back(n);
+      ten.push_back(ten_bit); reads.push_back(1);
+    end
+    combined_attempt(addresses,ten,reads,sizes,bytes,remaining,received,
+                     counts,segments,status,0,used,data_phase,accepted);
+    elapsed_ticks+=used; remaining-=used;
+    if(rd) incoming=received;
+    if(status) return;
+    chunks.push_back(n); polls.push_back(0); completed+=n;
+    if(rd || !poll_limit) continue;
+    repeat(poll_limit) begin
+      if(!remaining) begin status=4; return; end
+      polls[$]++;
+      combined_attempt('{target},'{ten_bit},'{0},'{0},{},remaining,received,
+                       counts,segments,status,poll_gap,used,data_phase,accepted);
+      elapsed_ticks+=used; remaining-=used;
+      if(!status) break;
+      if(status!=2 || data_phase) return;
+    end
+    if(status) begin status=7; return; end
+  end
+endtask
