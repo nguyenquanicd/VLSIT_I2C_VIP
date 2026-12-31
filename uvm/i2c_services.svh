@@ -391,6 +391,8 @@ typedef i2c_service_seq #(i2c_arp_directed_cmd) i2c_arp_directed_seq;
 class i2c_combined_transfer_cmd extends i2c_service_item;
   `uvm_object_utils(i2c_combined_transfer_cmd)
   bit p_use_pec;
+  int p_hs_master=-1;
+  int unsigned p_prefix_ticks=1,p_hs_ticks=1;
   int unsigned p_addresses[$]; // input
   bit p_ten[$]; // input
   bit p_reads[$]; // input
@@ -410,6 +412,8 @@ class i2c_combined_transfer_cmd extends i2c_service_item;
     super.do_copy(rhs);
     p_addresses=src.p_addresses;
     p_use_pec=src.p_use_pec;
+    p_hs_master=src.p_hs_master;
+    p_prefix_ticks=src.p_prefix_ticks; p_hs_ticks=src.p_hs_ticks;
     p_ten=src.p_ten;
     p_reads=src.p_reads;
     p_lengths=src.p_lengths;
@@ -423,7 +427,8 @@ class i2c_combined_transfer_cmd extends i2c_service_item;
   virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
     i2c_combined_transfer_cmd other;
     if(!$cast(other,rhs) || other==null) return 0;
-    if(p_use_pec!==other.p_use_pec) return 0;
+    if(p_use_pec!==other.p_use_pec || p_hs_master!==other.p_hs_master ||
+       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks) return 0;
     if(p_addresses!==other.p_addresses) return 0;
     if(p_ten!==other.p_ten) return 0;
     if(p_reads!==other.p_reads) return 0;
@@ -446,7 +451,7 @@ class i2c_combined_transfer_cmd extends i2c_service_item;
       p_incoming,
       p_counts,
       p_completed,
-      p_status,p_use_pec);
+      p_status,p_use_pec,p_hs_master,p_prefix_ticks,p_hs_ticks);
     status=p_status;
   endtask
 endclass

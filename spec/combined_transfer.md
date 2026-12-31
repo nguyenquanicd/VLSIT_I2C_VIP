@@ -59,3 +59,7 @@ See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, addre
 ## Scripted packet error checking
 
 See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). Runtime qualification remains NOT_RUN.
+
+## High-speed combined transfers
+
+See [Run I2C high speed master codes and repeated START transfers in one window](hs_combined.md). Runtime qualification remains NOT_RUN.

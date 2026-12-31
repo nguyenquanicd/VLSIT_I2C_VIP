@@ -15,7 +15,8 @@ interface i2c_if(input logic clk, rst_n);
   wire scl;
   wire sda;
   modport peer(input scl_low, sda_low, output scl, sda);
-  task automatic tick(); @(negedge clk); endtask
+  int unsigned phase_ticks=1;
+  task automatic tick(); repeat(phase_ticks) @(negedge clk); endtask
   task automatic sample_edge(); @(posedge clk); endtask
   task automatic wait_high();
     do tick(); while(scl!==1);
@@ -29,7 +30,7 @@ interface i2c_if(input logic clk, rst_n);
     cycle_bit(1,ack);
   endtask
   task automatic idle();
-    scl_low='0; sda_low='0; 
+    scl_low='0; sda_low='0; phase_ticks=1; 
   endtask
   task automatic transfer(
     input bit [6:0] addr,

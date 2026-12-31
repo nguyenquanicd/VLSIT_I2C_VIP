@@ -406,16 +406,21 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
     input int unsigned budget,output logic [7:0] incoming[$],
     output int unsigned counts[$],completed,status,
     input int unsigned extra_idle,output int unsigned elapsed,output bit data_phase,accepted_address,
-    input bit use_pec=0);
+    input bit use_pec=0,input int hs_master=-1,
+    input int unsigned prefix_ticks=1,hs_ticks=1);
   longint unsigned needed;
   int unsigned pos,rc;
   int selected;
-  bit done;
+  bit done,hs;
   byte unsigned crc;
   elapsed=0; data_phase=0; accepted_address=0;
   incoming.delete(); counts.delete(); completed=0; status=1;
   if(!budget || !addresses.size() || addresses.size()!=ten.size() ||
      addresses.size()!=reads.size() || addresses.size()!=lengths.size()) return;
+  if($isunknown(hs_master) || hs_master< -1 || hs_master>7) return;
+  hs=hs_master>=0;
+  if(hs && (use_pec || $isunknown({prefix_ticks,hs_ticks}) ||
+            !prefix_ticks || !hs_ticks || prefix_ticks<hs_ticks)) return;
   needed=0; crc=0;
   foreach(addresses[i]) begin
     if(addresses[i]>(ten[i]?1023:127) || (reads[i] && !lengths[i])) return;
@@ -431,6 +436,7 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
     fork
       begin
         idle();
+        if(hs) phase_ticks=prefix_ticks;
         // A high data bit within another transaction is not bus idle.
         // Observe a free interval on consecutive reference edges.
         begin
@@ -442,10 +448,19 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
             else free_samples=0;
           end
         end
+        if(hs) begin
+          sda_low=1; tick(); scl_low=1; tick();
+          put_checked({5'b00001,hs_master[2:0]},rc,1);
+          if(rc==2) begin
+            // The released ninth bit ended at the prefix rate.
+            rc=0; phase_ticks=hs_ticks;
+          end else if(!rc) rc=8;
+        end
         foreach(addresses[i]) begin
           int unsigned addr;
+          if(rc) break;
           addr=addresses[i]; data_phase=0;
-          if(!i) begin
+          if(!i && !hs) begin
             sda_low=1; tick(); scl_low=1; tick();
           end else segment_start(rc);
           if(rc) break;
@@ -493,7 +508,7 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
           end
           completed++;
         end
-        if(rc inside {0,2,7}) begin
+        if(rc inside {0,2,7,8}) begin
           sda_low=1; tick(); scl_low=0; wait_high(); sda_low=0; tick();
           if(sda!==1) rc=5;
         end
@@ -511,11 +526,13 @@ endtask
 task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$],reads[$],
     input int unsigned lengths[$],input logic [7:0] outgoing[$],
     input int unsigned budget,output logic [7:0] incoming[$],
-    output int unsigned counts[$],completed,status,input bit use_pec=0);
+    output int unsigned counts[$],completed,status,input bit use_pec=0,
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1);
   int unsigned elapsed;
   bit data_phase,accepted_address;
   combined_attempt(addresses,ten,reads,lengths,outgoing,budget,incoming,
-                   counts,completed,status,0,elapsed,data_phase,accepted_address,use_pec);
+                   counts,completed,status,0,elapsed,data_phase,accepted_address,use_pec,
+                   hs_master,prefix_ticks,hs_ticks);
 endtask
 
 // Each backoff entry permits one additional attempt. The common

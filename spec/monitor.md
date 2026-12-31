@@ -42,3 +42,7 @@ A ten-bit read header must match the upper bits of the acknowledged prior ten-bi
 ## Passive SMBus
 
 See [Reconstruct registered SMBus commands and PEC from passive I2C segments](passive_smbus.md). Runtime qualification remains NOT_RUN.
+
+## High-speed combined transfers
+
+See [Run I2C high speed master codes and repeated START transfers in one window](hs_combined.md). Runtime qualification remains NOT_RUN.

@@ -101,3 +101,7 @@ See [Reconstruct registered SMBus commands and PEC from passive I2C segments](sp
 ## Scripted packet error checking
 
 See [Carry SMBus PEC across scripted repeated START segments](spec/combined_pec.md). Runtime qualification remains NOT_RUN.
+
+## High-speed combined transfers
+
+See [Run I2C high speed master codes and repeated START transfers in one window](spec/hs_combined.md). Runtime qualification remains NOT_RUN.

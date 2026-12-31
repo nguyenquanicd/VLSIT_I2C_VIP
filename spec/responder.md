@@ -96,3 +96,7 @@ See [bounded retry of mixed I2C chains](retries.md) for backoff schedules, addre
 ## Pointer-based target
 
 See [register and EEPROM policies](pointer_target.md) for immediate writes, repeated START reads, page programming and ACK polling.
+
+## High-speed combined transfers
+
+See [Run I2C high speed master codes and repeated START transfers in one window](hs_combined.md). Runtime qualification remains NOT_RUN.

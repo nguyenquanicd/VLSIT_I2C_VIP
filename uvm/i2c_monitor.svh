@@ -13,6 +13,8 @@ class i2c_transfer extends uvm_sequence_item;
   bit restarted;
   bit repeated_end;
   bit ten_bit;
+  bit hs_code,hs_mode;
+  bit [2:0] hs_master;
   int unsigned segment;
   string reason;
   `uvm_object_utils(i2c_transfer)
@@ -37,6 +39,7 @@ class i2c_transfer extends uvm_sequence_item;
     restarted=source.restarted;
     repeated_end=source.repeated_end;
     ten_bit=source.ten_bit;
+    hs_code=source.hs_code; hs_mode=source.hs_mode; hs_master=source.hs_master;
     segment=source.segment;
     reason=source.reason;
   endfunction
@@ -51,7 +54,8 @@ class i2c_transfer extends uvm_sequence_item;
     if(ninth!==other.ninth) return 0;
     if(restarted!==other.restarted) return 0;
     if(repeated_end!==other.repeated_end) return 0;
-    if(ten_bit!==other.ten_bit) return 0;
+    if(ten_bit!==other.ten_bit || hs_code!=other.hs_code || hs_mode!=other.hs_mode ||
+       hs_master!=other.hs_master) return 0;
     if(segment!==other.segment) return 0;
     return 1;
   endfunction
@@ -91,6 +95,9 @@ class i2c_transfer extends uvm_sequence_item;
     recorder.record_field("restarted",restarted,$bits(restarted),UVM_HEX);
     recorder.record_field("repeated_end",repeated_end,$bits(repeated_end),UVM_HEX);
     recorder.record_field("ten_bit",ten_bit,$bits(ten_bit),UVM_HEX);
+    recorder.record_field("hs_code",hs_code,1,UVM_BIN);
+    recorder.record_field("hs_mode",hs_mode,1,UVM_BIN);
+    recorder.record_field("hs_master",hs_master,3,UVM_DEC);
     recorder.record_field("segment",segment,$bits(segment),UVM_HEX);
     recorder.record_string("reason",reason);
   endfunction
@@ -262,7 +269,7 @@ class i2c_monitor extends uvm_monitor;
     item.finished=$time; outstanding=active_items.size();
     if(item.aborted_by_reset) item.reason="reset";
     else if(item.malformed && !item.reason.len()) item.reason="framing";
-    if(cfg.en_monitor_ap) decode_smb(item);
+    if(cfg.en_monitor_ap && !item.hs_code && !item.hs_mode) decode_smb(item);
     internal_ap.write(item);
     post_observe(item);
     if(cfg.trace_en) `uvm_info("OBSERVED",item.convert2string(),UVM_MEDIUM)
@@ -315,9 +322,10 @@ class i2c_monitor extends uvm_monitor;
   logic last_scl,last_sda;
   logic [7:0] shift;
   logic [9:0] prior_address;
-  bit prior_ten;
+  bit prior_ten,hs_active;
+  bit [2:0] active_master;
   function void flush_decoder();
-    pending_smb=null;
+    pending_smb=null; hs_active=0; active_master=0;
     frame=null; last_scl=1; last_sda=1; prior_ten=0; segment=0;
   endfunction
 
@@ -335,12 +343,20 @@ class i2c_monitor extends uvm_monitor;
         frame.repeated_end=start_seen;
         frame.malformed|=!octets || count>1 ||
           (frame.ten_bit && !frame.read_en && frame.header_ack && octets<2);
+        if(frame.hs_code) begin
+          if(frame.header_ack!==0 || octets!=1) begin
+            frame.malformed=1; frame.reason="Invalid High-speed master code segment";
+          end
+          hs_active=start_seen && !frame.malformed;
+          if(hs_active) active_master=frame.hs_master;
+        end
         prior_address=frame.address;
         prior_ten=frame.ten_bit && frame.header_ack && !frame.malformed;
         publish(frame); frame=null; segment++;
       end
-      if(stop_seen) begin prior_ten=0; segment=0; return; end
+      if(stop_seen) begin prior_ten=0; segment=0; hs_active=0; active_master=0; return; end
       frame=begin_transfer("segment"); frame.segment=segment;
+      frame.hs_mode=hs_active; frame.hs_master=active_master;
       frame.restarted=segment!=0; count=0; octets=0; shift=0; return;
     end
     if(frame==null || !rise) return;
@@ -349,6 +365,9 @@ class i2c_monitor extends uvm_monitor;
     if(!octets) begin
       frame.header=shift; frame.read_en=shift[0]; frame.header_ack=!value;
       frame.address=shift[7:1];
+      if(!segment && shift[7:3]===5'b00001 && !$isunknown(shift[2:0])) begin
+        frame.hs_code=1; frame.hs_master=shift[2:0];
+      end
       frame.ten_bit=1 && shift[7:3]==5'b11110;
       if(frame.ten_bit && shift[0]) begin
         if(prior_ten && shift[2:1]===prior_address[9:8]) frame.address=prior_address;
