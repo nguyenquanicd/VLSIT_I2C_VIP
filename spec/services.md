@@ -62,3 +62,7 @@ See [register and EEPROM policies](pointer_target.md) for immediate writes, repe
 ## Controller pointer transfers
 
 See [controller API and sequence](pointer_controller.md) for pointer byte order, write handling and repeated START reads.
+
+## Passive SMBus
+
+See [Reconstruct registered SMBus commands and PEC from passive I2C segments](passive_smbus.md). Runtime qualification remains NOT_RUN.

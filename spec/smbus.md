@@ -61,3 +61,7 @@ Implementation only. Runtime qualification remains pending.
 ## Managed address reservations
 
 See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confirmation and recovery after interrupted assignment.
+
+## Passive SMBus
+
+See [Reconstruct registered SMBus commands and PEC from passive I2C segments](passive_smbus.md). Runtime qualification remains NOT_RUN.

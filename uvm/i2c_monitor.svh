@@ -99,9 +99,140 @@ class i2c_transfer extends uvm_sequence_item;
   endfunction
 endclass
 
+// One independent observation for a registered SMBus transaction.
+class i2c_smb_record extends uvm_object;
+  i2c_service_types::smb_op_t op;
+  bit [6:0] address;
+  logic [7:0] command,expected_pec,observed_pec;
+  logic [7:0] outgoing[$],incoming[$];
+  bit use_pec,pec_present,pec_error,length_error,ack_error,framing_error;
+  time started,finished;
+  `uvm_object_utils_begin(i2c_smb_record)
+    `uvm_field_enum(i2c_service_types::smb_op_t,op,UVM_DEFAULT)
+    `uvm_field_int(address,UVM_DEFAULT)
+    `uvm_field_int(command,UVM_DEFAULT)
+    `uvm_field_int(expected_pec,UVM_DEFAULT)
+    `uvm_field_int(observed_pec,UVM_DEFAULT)
+    `uvm_field_int(use_pec,UVM_DEFAULT)
+    `uvm_field_int(pec_present,UVM_DEFAULT)
+    `uvm_field_int(pec_error,UVM_DEFAULT)
+    `uvm_field_int(length_error,UVM_DEFAULT)
+    `uvm_field_int(ack_error,UVM_DEFAULT)
+    `uvm_field_int(framing_error,UVM_DEFAULT)
+    `uvm_field_int(started,UVM_DEFAULT)
+    `uvm_field_int(finished,UVM_DEFAULT)
+    `uvm_field_queue_int(outgoing,UVM_DEFAULT)
+    `uvm_field_queue_int(incoming,UVM_DEFAULT)
+  `uvm_object_utils_end
+  function new(string name="i2c_smb_record");
+    super.new(name);
+  endfunction
+  function bit ok();
+    return !(pec_error || length_error || ack_error || framing_error);
+  endfunction
+endclass
+
 class i2c_monitor extends uvm_monitor;
   `uvm_component_utils(i2c_monitor)
   i2c_cfg cfg;
+  int count,octets,segment;
+  uvm_analysis_port #(i2c_smb_record) smb_observed;
+  i2c_smb_record pending_smb;
+
+  function automatic logic [7:0] pec_byte(logic [7:0] remainder,v);
+    for(int i=7;i>=0;i--) begin
+      logic feedback;
+      feedback=remainder[7]^v[i];
+      remainder={remainder[6:0],1'b0} ^ ({8{feedback}} & 8'h07);
+    end
+    return remainder;
+  endfunction
+
+  function void decode_smb(i2c_transfer f);
+    import i2c_service_types::*;
+    i2c_cfg::smb_rule_t rule;
+    i2c_smb_record r;
+    bit [6:0] addr;
+    bit [14:0] key;
+    bit combined,block_data,final_part,direct;
+    int first,n;
+    addr=f.address[6:0]; direct=0; r=null;
+    if(pending_smb!=null) begin
+      r=pending_smb; pending_smb=null;
+      if(!octets || !f.restarted || f.ten_bit || f.address!==r.address || f.read_en!==1) begin
+        r.framing_error=1; r.pec_error=r.use_pec;
+        smb_observed.write(r); r=null;
+      end
+    end
+    if(f.ten_bit || $isunknown(f.header) || !octets) return;
+    if(r==null) begin
+      if(f.read_en) begin
+        if(!cfg.direct_reads.exists(addr)) return;
+        rule=cfg.direct_reads[addr]; direct=1;
+      end else if(cfg.direct_writes.exists(addr) &&
+          (cfg.direct_writes[addr].op==HOST_NOTIFY || !f.words.size())) begin
+        rule=cfg.direct_writes[addr]; direct=1;
+      end else begin
+        if(!f.words.size() || $isunknown(f.words[0][7:0])) return;
+        key={addr,f.words[0][7:0]};
+        if(!cfg.commands.exists(key)) return;
+        rule=cfg.commands[key];
+      end
+      r=new(); r.address=addr; r.op=rule.op; r.use_pec=rule.pec;
+      r.expected_pec=0; r.started=f.started;
+      if(!direct) r.command=f.words[0][7:0];
+    end
+    r.finished=f.finished;
+    r.framing_error|=f.malformed || f.aborted_by_reset;
+    r.ack_error|=f.header_ack!==1;
+    combined=r.op inside {READ_BYTE,READ_WORD,READ_32,READ_64,BLOCK_READ,
+                          PROCESS_CALL,BLOCK_PROCESS_CALL};
+    final_part=f.read_en || !combined;
+    first=(f.read_en || direct)?0:1;
+    block_data=r.op==BLOCK_PROCESS_CALL || (f.read_en?r.op==BLOCK_READ:r.op==BLOCK_WRITE);
+    n=0;
+    if(block_data) begin
+      if(first>=f.words.size() || $isunknown(f.words[first][7:0])) r.length_error=1;
+      else n=f.words[first][7:0];
+      first++;
+      if(n>cfg.smb_limit || (f.read_en && n+r.outgoing.size()>cfg.smb_limit))
+        r.length_error=1;
+    end else if(f.read_en) case(r.op)
+      RECEIVE_BYTE,ALERT_RESPONSE,READ_BYTE:n=1;
+      PROCESS_CALL,READ_WORD:n=2;
+      READ_32:n=4;
+      READ_64:n=8;
+      default:n=0;
+    endcase else case(r.op)
+      WRITE_BYTE:n=1;
+      WRITE_WORD,PROCESS_CALL:n=2;
+      WRITE_32:n=4;
+      WRITE_64:n=8;
+      HOST_NOTIFY:n=3;
+      default:n=0;
+    endcase
+    if(f.words.size()!=first+n+(final_part && r.use_pec)) r.length_error=1;
+    r.expected_pec=pec_byte(r.expected_pec,f.header);
+    foreach(f.words[i]) begin
+      if(f.ninth[i]!== (f.read_en && i==f.words.size()-1)) r.ack_error=1;
+      if(i<first+n) begin
+        r.expected_pec=pec_byte(r.expected_pec,f.words[i][7:0]);
+        if(i>=first) begin
+          if(f.read_en) r.incoming.push_back(f.words[i][7:0]);
+          else r.outgoing.push_back(f.words[i][7:0]);
+        end
+      end else if(i==first+n && final_part && r.use_pec) begin
+        r.pec_present=1; r.observed_pec=f.words[i][7:0];
+        r.pec_error=$isunknown({r.observed_pec,r.expected_pec}) || r.observed_pec!==r.expected_pec;
+      end
+    end
+    if(!final_part && f.repeated_end && !r.framing_error) begin
+      pending_smb=r; return;
+    end
+    if(!final_part || f.repeated_end) r.framing_error=1;
+    if(r.use_pec && !r.pec_present) r.pec_error=1;
+    smb_observed.write(r);
+  endfunction
   uvm_analysis_port #(i2c_sample) samples;
   typedef i2c_transfer transfer_t;
   uvm_analysis_port #(transfer_t) transfers,internal_ap;
@@ -131,6 +262,7 @@ class i2c_monitor extends uvm_monitor;
     item.finished=$time; outstanding=active_items.size();
     if(item.aborted_by_reset) item.reason="reset";
     else if(item.malformed && !item.reason.len()) item.reason="framing";
+    if(cfg.en_monitor_ap) decode_smb(item);
     internal_ap.write(item);
     post_observe(item);
     if(cfg.trace_en) `uvm_info("OBSERVED",item.convert2string(),UVM_MEDIUM)
@@ -147,7 +279,8 @@ class i2c_monitor extends uvm_monitor;
     flush_decoder();
   endfunction
   function new(string name,uvm_component parent);
-    super.new(name,parent); transfers=new("transfers",this);
+    super.new(name,parent); smb_observed=new("smb_observed",this);
+    transfers=new("transfers",this);
     internal_ap=new("internal_ap",this);
     outstanding_ap=new("outstanding_ap",this); samples=new("samples",this);
   endfunction
@@ -183,8 +316,8 @@ class i2c_monitor extends uvm_monitor;
   logic [7:0] shift;
   logic [9:0] prior_address;
   bit prior_ten;
-  int count,octets,segment;
   function void flush_decoder();
+    pending_smb=null;
     frame=null; last_scl=1; last_sda=1; prior_ten=0; segment=0;
   endfunction
 

@@ -38,3 +38,7 @@ Design reference — SMBus 3.2 and NXP UM10204. Runtime qualification is NOT_RUN
 ## Ten-bit restart association
 
 A ten-bit read header must match the upper bits of the acknowledged prior ten-bit address. Missing lower address bytes after an acknowledged write header, mismatched prefixes and unknown SDA samples are malformed. STOP clears the remembered address.
+
+## Passive SMBus
+
+See [Reconstruct registered SMBus commands and PEC from passive I2C segments](passive_smbus.md). Runtime qualification remains NOT_RUN.

@@ -5,8 +5,26 @@ class i2c_cfg extends uvm_object;
   int unsigned max_cycles=200000;
   int unsigned drain_time_ns=0,decode_limit=200000;
   bit trace_en=0,en_monitor_ap=1,en_cov=1;
+  typedef struct packed {i2c_service_types::smb_op_t op; bit pec;} smb_rule_t;
+  smb_rule_t commands[bit [14:0]],direct_reads[bit [6:0]],direct_writes[bit [6:0]];
+  int unsigned smb_limit=255;
+  function bit map_smb(input bit [6:0] addr,input byte unsigned cmd,
+                       input i2c_service_types::smb_op_t op,input bit pec);
+    import i2c_service_types::*;
+    smb_rule_t rule;
+    rule='{op,pec};
+    if(addr[6:3]==4'hf || (op==HOST_NOTIFY && addr!=8) ||
+       (op==ALERT_RESPONSE && addr!=12) ||
+       (pec && op inside {QUICK_READ,QUICK_WRITE,HOST_NOTIFY})) return 0;
+    case(op)
+      RECEIVE_BYTE,QUICK_READ,ALERT_RESPONSE: direct_reads[addr]=rule;
+      QUICK_WRITE,HOST_NOTIFY: direct_writes[addr]=rule;
+      default: commands[{addr,cmd}]=rule;
+    endcase
+    return 1;
+  endfunction
   virtual function void validate();
-    if(vif==null || !max_cycles || !(mode inside {UVM_ACTIVE,UVM_PASSIVE}))
+    if(smb_limit>255 || vif==null || !max_cycles || !(mode inside {UVM_ACTIVE,UVM_PASSIVE}))
       `uvm_fatal("I2C_VIP_CFG","Invalid interface, mode, watchdog or decoder format")
   endfunction
   function new(string name="i2c_cfg"); super.new(name); endfunction
