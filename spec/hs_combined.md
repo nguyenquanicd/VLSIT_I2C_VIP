@@ -29,3 +29,7 @@ The example sends a repeated-START register read to a seven-bit target followed 
 
 
 Runtime qualification remains NOT_RUN.
+
+## High-speed retry
+
+See [Retry mixed I2C transfers with a fresh High-speed master code](hs_retry.md). Runtime qualification remains NOT_RUN.

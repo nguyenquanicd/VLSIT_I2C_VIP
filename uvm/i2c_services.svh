@@ -469,6 +469,8 @@ class i2c_retry_combined_cmd extends i2c_service_item;
   int unsigned p_backoff[$]; // input
   bit p_retry_address_nack; // input
   bit p_allow_replay; // input
+  int p_hs_master=-1;
+  int unsigned p_prefix_ticks=1,p_hs_ticks=1;
   logic [7:0] p_incoming[$]; // output
   int unsigned p_counts[$]; // output
   int unsigned p_completed; // output
@@ -492,6 +494,8 @@ class i2c_retry_combined_cmd extends i2c_service_item;
     p_backoff=src.p_backoff;
     p_retry_address_nack=src.p_retry_address_nack;
     p_allow_replay=src.p_allow_replay;
+    p_hs_master=src.p_hs_master;
+    p_prefix_ticks=src.p_prefix_ticks; p_hs_ticks=src.p_hs_ticks;
     p_incoming=src.p_incoming;
     p_counts=src.p_counts;
     p_completed=src.p_completed;
@@ -511,7 +515,8 @@ class i2c_retry_combined_cmd extends i2c_service_item;
     if(p_budget!==other.p_budget) return 0;
     if(p_backoff!==other.p_backoff) return 0;
     if(p_retry_address_nack!==other.p_retry_address_nack) return 0;
-    if(p_allow_replay!==other.p_allow_replay) return 0;
+    if(p_allow_replay!==other.p_allow_replay || p_hs_master!==other.p_hs_master ||
+       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks) return 0;
     if(p_incoming!==other.p_incoming) return 0;
     if(p_counts!==other.p_counts) return 0;
     if(p_completed!==other.p_completed) return 0;
@@ -537,7 +542,7 @@ class i2c_retry_combined_cmd extends i2c_service_item;
       p_results,
       p_segments,
       p_elapsed_ticks,
-      p_status);
+      p_status,p_hs_master,p_prefix_ticks,p_hs_ticks);
     status=p_status;
   endtask
 endclass

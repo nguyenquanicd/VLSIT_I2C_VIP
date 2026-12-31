@@ -30,3 +30,7 @@ The example writes a pointer and requests four bytes. The first attempt needs tw
 results, segments and elapsed_ticks are parallel queues of attempt status, completed segment count and consumed clock ticks. Invalid arguments produce no attempt. A timed-out acquisition can have zero segments. incoming, counts and completed describe only the last attempt. Check UVM completion before consuming outputs. Status values follow combined_transfer. The retry policy applies to mixed I2C chains only. SMBus commands retain their own deadlines and PEC handling.
 
 Static compilation only. Functional qualification is pending.
+
+## High-speed retry
+
+See [Retry mixed I2C transfers with a fresh High-speed master code](hs_retry.md). Runtime qualification remains NOT_RUN.

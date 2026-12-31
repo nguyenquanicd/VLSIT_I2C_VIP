@@ -112,3 +112,7 @@ See [Carry SMBus PEC across scripted repeated START segments](spec/combined_pec.
 ## High-speed combined transfers
 
 See [Run I2C high speed master codes and repeated START transfers in one window](spec/hs_combined.md). Runtime qualification remains NOT_RUN.
+
+## High-speed retry
+
+See [Retry mixed I2C transfers with a fresh High-speed master code](spec/hs_retry.md). Runtime qualification remains NOT_RUN.
