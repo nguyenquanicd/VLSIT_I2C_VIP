@@ -88,3 +88,7 @@ See [bounded retry of mixed I2C chains](spec/retries.md) for backoff schedules, 
 ## Managed address reservations
 
 See [managed ARP](spec/managed_arp.md) for UDID-specific reservations, directed confirmation and recovery after interrupted assignment.
+
+## Base pin checks
+
+See the [property inventory](spec/pin_checks.md) for strict_pins configuration, signal assumptions and runtime status.

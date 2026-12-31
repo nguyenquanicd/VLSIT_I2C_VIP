@@ -15,4 +15,15 @@ interface i2c_checker(
      (1) |-> (!$isunknown({scl_low,sda_low}))) else $error(i2c_chk_pkg::FAULT_ID);
    c_i2c_fault_condition: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
      (1));
- endinterface
+
+  // Opt in before releasing reset. These checks assume connected pins.
+  bit strict_pins=0;
+  a_i2c_pull_sda: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (sda_low) |-> (sda===0)) else $error("I2C_PIN_PULL_SDA");
+  c_i2c_pull_sda_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (sda_low));
+  a_i2c_bus: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (1) |-> (!$isunknown({scl,sda}))) else $error("I2C_PIN_BUS");
+  c_i2c_bus_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (1));
+endinterface
