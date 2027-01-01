@@ -175,12 +175,48 @@ class i2c_smb_record extends uvm_object;
   endfunction
 endclass
 
+class i2c_arp_record extends uvm_object;
+  typedef enum {PREPARE,RESET_GENERAL,GET_UDID_GENERAL,ASSIGN_ADDRESS,
+                RESET_DIRECTED,GET_UDID_DIRECTED,INVALID} operation_t;
+  operation_t operation=INVALID;
+  logic [7:0] command,expected_pec,observed_pec;
+  logic [127:0] udid;
+  logic [6:0] device_address,command_address;
+  bit device_address_valid,pec_present,pec_error,length_error,ack_error,framing_error;
+  time started,finished;
+  `uvm_object_utils_begin(i2c_arp_record)
+    `uvm_field_enum(operation_t,operation,UVM_DEFAULT)
+    `uvm_field_int(command,UVM_DEFAULT)
+    `uvm_field_int(expected_pec,UVM_DEFAULT)
+    `uvm_field_int(observed_pec,UVM_DEFAULT)
+    `uvm_field_int(udid,UVM_DEFAULT)
+    `uvm_field_int(device_address,UVM_DEFAULT)
+    `uvm_field_int(command_address,UVM_DEFAULT)
+    `uvm_field_int(device_address_valid,UVM_DEFAULT)
+    `uvm_field_int(pec_present,UVM_DEFAULT)
+    `uvm_field_int(pec_error,UVM_DEFAULT)
+    `uvm_field_int(length_error,UVM_DEFAULT)
+    `uvm_field_int(ack_error,UVM_DEFAULT)
+    `uvm_field_int(framing_error,UVM_DEFAULT)
+    `uvm_field_int(started,UVM_DEFAULT)
+    `uvm_field_int(finished,UVM_DEFAULT)
+  `uvm_object_utils_end
+  function new(string name="i2c_arp_record");
+    super.new(name);
+  endfunction
+  function bit ok();
+    return operation!=INVALID && !(pec_error || length_error || ack_error || framing_error);
+  endfunction
+endclass
+
 class i2c_monitor extends uvm_monitor;
   `uvm_component_utils(i2c_monitor)
   i2c_cfg cfg;
   int count,octets,segment;
   uvm_analysis_port #(i2c_smb_record) smb_observed;
+  uvm_analysis_port #(i2c_arp_record) arp_observed;
   i2c_smb_record pending_smb;
+  i2c_arp_record pending_arp;
 
   function automatic logic [7:0] pec_byte(logic [7:0] remainder,v);
     for(int i=7;i>=0;i--) begin
@@ -189,6 +225,87 @@ class i2c_monitor extends uvm_monitor;
       remainder={remainder[6:0],1'b0} ^ ({8{feedback}} & 8'h07);
     end
     return remainder;
+  endfunction
+
+  function automatic void decode_arp_segment(input i2c_transfer f,
+      input i2c_arp_record r,input int payload_count,input bit final_segment);
+    int expected_count;
+    expected_count=payload_count+int'(final_segment);
+    r.finished=f.finished;
+    r.framing_error|=f.malformed || f.aborted_by_reset || f.repeated_end==final_segment;
+    r.ack_error|=f.header_ack!==1;
+    r.length_error|=f.words.size()!=expected_count || f.ninth.size()!=f.words.size();
+    r.expected_pec=pec_byte(r.expected_pec,f.header);
+    foreach(f.words[i]) begin
+      if(i<f.ninth.size() && f.ninth[i]!== (f.read_en && i==expected_count-1)) r.ack_error=1;
+      if(i<payload_count) r.expected_pec=pec_byte(r.expected_pec,f.words[i][7:0]);
+      else if(final_segment && i==payload_count) begin
+        r.pec_present=1;
+        r.observed_pec=f.words[i][7:0];
+      end
+    end
+    if(final_segment) r.pec_error=!r.pec_present ||
+      $isunknown({r.observed_pec,r.expected_pec}) || r.observed_pec!==r.expected_pec;
+  endfunction
+
+  function automatic void decode_arp_identity(input i2c_transfer f,
+      input i2c_arp_record r,input int count_index);
+    logic [7:0] encoded_address;
+    if(f.words.size()<count_index+18) return;
+    if(f.words[count_index][7:0]!==8'd17) r.length_error=1;
+    for(int i=0;i<16;i++) r.udid[127-8*i-:8]=f.words[count_index+1+i][7:0];
+    encoded_address=f.words[count_index+17][7:0];
+    if($isunknown(encoded_address) ||
+       (r.operation!=i2c_arp_record::ASSIGN_ADDRESS && encoded_address[0]!==1) ||
+       (r.operation==i2c_arp_record::ASSIGN_ADDRESS && encoded_address[7:1]==7'h7f) ||
+       (r.operation==i2c_arp_record::GET_UDID_DIRECTED &&
+        encoded_address[7:1]!==r.command_address)) r.framing_error=1;
+    else if(encoded_address!=8'hff) begin
+      r.device_address=encoded_address[7:1];
+      r.device_address_valid=1;
+    end
+  endfunction
+
+  function void decode_arp(i2c_transfer f);
+    i2c_arp_record r;
+    bit address_frame;
+    address_frame=!f.ten_bit && !f.hs_mode && f.header inside {8'hc2,8'hc3};
+    if(pending_arp!=null) begin
+      r=pending_arp;
+      pending_arp=null;
+      if(address_frame && f.header===8'hc3 && f.restarted) begin
+        decode_arp_segment(f,r,18,1);
+        decode_arp_identity(f,r,0);
+        arp_observed.write(r);
+        return;
+      end
+      r.framing_error=1; r.pec_error=1;
+      arp_observed.write(r);
+    end
+    if(!address_frame || f.header!==8'hc2 || !f.words.size()) return;
+    r=new();
+    r.started=f.started;
+    r.command=f.words[0][7:0];
+    r.expected_pec=0;
+    case(r.command)
+      8'h01: r.operation=i2c_arp_record::PREPARE;
+      8'h02: r.operation=i2c_arp_record::RESET_GENERAL;
+      8'h03: r.operation=i2c_arp_record::GET_UDID_GENERAL;
+      8'h04: r.operation=i2c_arp_record::ASSIGN_ADDRESS;
+      default: if(!$isunknown(r.command) && r.command inside {[8'h20:8'hfd]}) begin
+        r.command_address=r.command[7:1];
+        r.operation=r.command[0]?i2c_arp_record::GET_UDID_DIRECTED:i2c_arp_record::RESET_DIRECTED;
+      end
+    endcase
+    if(r.operation inside {i2c_arp_record::GET_UDID_GENERAL,i2c_arp_record::GET_UDID_DIRECTED}) begin
+      decode_arp_segment(f,r,1,0);
+      if(!r.framing_error && !r.length_error && !r.ack_error) begin pending_arp=r; return; end
+      r.pec_error=1;
+    end else if(r.operation==i2c_arp_record::ASSIGN_ADDRESS) begin
+      decode_arp_segment(f,r,19,1);
+      decode_arp_identity(f,r,1);
+    end else decode_arp_segment(f,r,1,1);
+    arp_observed.write(r);
   endfunction
 
   function void decode_smb(i2c_transfer f);
@@ -307,6 +424,7 @@ class i2c_monitor extends uvm_monitor;
     else if(item.malformed && !item.reason.len()) item.reason="framing";
     if(cfg.en_monitor_ap && !item.hs_code && !item.hs_mode && !item.start_byte &&
        !(item.header inside {8'h00,8'hf8,8'hf9})) decode_smb(item);
+    if(cfg.en_monitor_ap) decode_arp(item);
     internal_ap.write(item);
     post_observe(item);
     if(cfg.trace_en) `uvm_info("OBSERVED",item.convert2string(),UVM_MEDIUM)
@@ -324,6 +442,7 @@ class i2c_monitor extends uvm_monitor;
   endfunction
   function new(string name,uvm_component parent);
     super.new(name,parent); smb_observed=new("smb_observed",this);
+    arp_observed=new("arp_observed",this);
     transfers=new("transfers",this);
     internal_ap=new("internal_ap",this);
     outstanding_ap=new("outstanding_ap",this); samples=new("samples",this);
@@ -363,7 +482,12 @@ class i2c_monitor extends uvm_monitor;
   bit [6:0] prior_device_target;
   bit [2:0] active_master;
   function void flush_decoder();
-    pending_smb=null; hs_active=0; active_master=0;
+    pending_smb=null;
+    if(pending_arp!=null) begin
+      pending_arp.framing_error=1; pending_arp.pec_error=1;
+      arp_observed.write(pending_arp); pending_arp=null;
+    end
+    hs_active=0; active_master=0;
     prior_device_id=0; prior_device_target=0; start_byte_active=0;
     frame=null; last_scl=1; last_sda=1; prior_ten=0; segment=0;
   endfunction

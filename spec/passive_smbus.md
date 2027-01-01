@@ -28,3 +28,13 @@ Runtime qualification remains NOT_RUN.
 ## Scripted packet error checking
 
 See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). Runtime qualification remains NOT_RUN.
+
+## Address Resolution Protocol
+
+With `en_monitor_ap` enabled, subscribe to `agent.monitor.arp_observed` for typed observations at SMBus address 61h. The monitor recognizes Prepare to ARP, general and directed Reset Device, general and directed Get UDID, and Assign Address. No command registration is needed. The existing raw transfer and registered SMBus observation ports remain available.
+
+For Get UDID, the monitor combines the command write with the immediate repeated START read at 61h. For Assign Address it decodes the block write directly. Both carry a count of 17, the 128-bit UDID and the reported or assigned address. A general Get UDID reply with an address octet of FFh reports no valid address. The decoder ignores bit 0 of an Assign Address address octet, and the target responder accepts either bit value when the address and PEC are valid. For directed commands, `command_address` identifies the target encoded in the command byte.
+
+Inspect `ok()` before using an observation to update inventory. The record distinguishes framing, length, ACK and PEC errors. For Get UDID the PEC includes both address headers and both segments. A NACK on the last read byte is expected. A missing or unrelated continuation publishes a framing error and clears the pending command.
+
+[SMBus 3.3.1, ARP command definitions](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=54) · [Assign Address](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=57)

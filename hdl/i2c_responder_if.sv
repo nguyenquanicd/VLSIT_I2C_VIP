@@ -174,7 +174,7 @@ interface i2c_responder_if  (
             acknowledge(1);
           end
           read_octet(field); v=field; bytes.push_back(v); q.data.push_back(v);
-          match&=!$isunknown(field) && v[0] && v[7:1]>=9 && v[7:1]<120 &&
+          match&=!$isunknown(field) && v[7:1]>=9 && v[7:1]<120 &&
                  !(v[7:1] inside {12,7'h61}) &&
                  (!smb_alias_enabled || v[7:1]!=smb_alias_address);
           acknowledge(match);
