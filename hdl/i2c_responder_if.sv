@@ -45,6 +45,9 @@ interface i2c_responder_if  (
   mailbox #(packet) replies=new();
   bit blocking_reply=0;
   bit running=0;
+  wire smbsus_n;
+  bit smb_suspend_aware;
+  wire smb_suspended=smb_suspend_aware && smbsus_n!==1'b1;
   bit flush_on_reset=0;
   int unsigned reset_epoch=0;
   bit ticket_mode=0;
@@ -291,7 +294,7 @@ interface i2c_responder_if  (
     return count!=0;
   endfunction
   bit smb_alert_pending,smb_alert_pec,smb_alert_low_bit;
-  wire smbalert_drive_low=rst_n===1 && running && smb_enabled && !ten_bit &&
+  wire smbalert_drive_low=rst_n===1 && running && !smb_suspended && smb_enabled && !ten_bit &&
                           (!arp_enabled || arp_valid) && smb_alert_pending;
   int unsigned smb_reply_cycles=10000;
   int unsigned smb_max_block=255;
@@ -1092,10 +1095,12 @@ interface i2c_responder_if  (
       wait(rst_n===1);
       while(rst_n===1) begin
         bit clock_timeout,stretch_timeout;
+        wait(!smb_suspended || rst_n!==1);
+        if(rst_n!==1) break;
         clock_timeout=0; stretch_timeout=0;
         fork
           begin forever respond(); end
-          wait(rst_n!==1);
+          wait(rst_n!==1 || smb_suspended);
           begin
             if(arp_notify_bus!=null) forever begin
               wait_message_edge(1);
@@ -1124,10 +1129,16 @@ interface i2c_responder_if  (
         if(arp_notify_active) begin
           arp_notify_bus.scl_low=0;
           arp_notify_bus.sda_low=0;
-          arp_notify_status=(rst_n===1)?6:4;
+          if(rst_n!==1) arp_notify_status=4;
+          else if(smb_suspended) arp_notify_status=SMB_STATUS_SUSPENDED;
+          else arp_notify_status=6;
           arp_notify_active=0;
         end
-        if(rst_n===1 && (clock_timeout || stretch_timeout)) begin
+        if(rst_n===1 && smb_suspended) begin
+          arp_query=0;
+          arp_notify_stop_seen=0;
+          invalidate_tickets();
+        end else if(rst_n===1 && (clock_timeout || stretch_timeout)) begin
           packet notice;
           invalidate_tickets();
           notice=new();
@@ -1141,7 +1152,7 @@ interface i2c_responder_if  (
           notice.address=address;
           notice.code=6;
           notify_request(notice);
-          wait(scl!==1'b0 || rst_n!==1);
+          wait(scl!==1'b0 || rst_n!==1 || smb_suspended);
         end
       end
       idle();

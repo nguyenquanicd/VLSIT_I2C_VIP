@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package i2c_service_types;
   timeunit 1ns; timeprecision 1ps;
+  localparam int unsigned SMB_STATUS_SUSPENDED=13;
 typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WORD,
               READ_BYTE,READ_WORD,PROCESS_CALL,BLOCK_WRITE,BLOCK_READ,
               BLOCK_PROCESS_CALL,HOST_NOTIFY,ALERT_RESPONSE,
@@ -28,6 +29,8 @@ interface i2c_if(input logic clk, rst_n);
   wire scl;
   wire sda;
   wire smbalert_n;
+  wire smbsus_n;
+  bit smb_suspend_aware;
   modport peer(input scl_low, sda_low, output scl, sda);
   int unsigned phase_ticks=1;
   task automatic tick(); repeat(phase_ticks) @(negedge clk); endtask

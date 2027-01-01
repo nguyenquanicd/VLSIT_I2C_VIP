@@ -2,6 +2,8 @@
 
 The controller and target implement the transaction formats in [SMBus 3.3.1 sections 6.5.7 through 6.5.13](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=43). Use resolved SDA and SCL with pull-ups, one clock reference per endpoint and an idle bus at startup. Select a valid seven-bit address. Keep ten_bit off and enable smb_enabled on the target. Raw I2C target operation remains the default. ARP commands at 61h keep their separate handler.
 
+For suspend-aware endpoints and a system manager that drives `SMBSUS#`, see [SMBus suspend and resume](smbus_suspend.md).
+
 ## Command table
 
 Call set_smb_command on the interface or on i2c_responder after its vif is bound. Register before starting traffic. A return value of zero means an unsupported operation or invalid static response. Replacing an entry affects subsequent commands. Use one operation and PEC policy per command byte.

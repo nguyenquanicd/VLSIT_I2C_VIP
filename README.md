@@ -80,6 +80,7 @@ See [repeated START chains, per-byte stretching and NACK control](spec/combined_
 ## SMBus transactions
 
 See [SMBus command and target integration](spec/smbus.md) for block counts, PEC, 32-bit and 64-bit operations, Host Notify, alert arbitration and ticket timing.
+See [SMBus suspend and resume](spec/smbus_suspend.md) for optional SMBSUS# sequencing and wake on START.
 
 ## Arbitration and polling
 

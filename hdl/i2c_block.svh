@@ -305,6 +305,10 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
   smb_clock_plan plan;
   time clock_limit,stop_limit;
   bit expired;
+  if(smb_suspend_aware && smbsus_n!==1'b1) begin
+    incoming.delete(); status=i2c_service_types::SMB_STATUS_SUSPENDED;
+    return;
+  end
   clock_limit=smb_controller_clock_low_timeout;
   stop_limit=smb_controller_stop_timeout;
   if(clock_limit && !stop_limit)
