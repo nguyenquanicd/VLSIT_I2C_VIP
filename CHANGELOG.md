@@ -6,6 +6,8 @@ The SMBus and ARP responder can bound cumulative target-driven SCL holds across 
 
 The SMBus controller can schedule extra SCL low time by phase and cap the total between acknowledgments.
 
+The SMBus controller can detect continuous SCL low, abort the command and attempt a bounded STOP on an owned bus.
+
 ## Unreleased block API
 
 7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss. Verification deferred.

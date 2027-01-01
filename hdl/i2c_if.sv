@@ -8,8 +8,9 @@ typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WOR
 
   class smb_clock_plan;
     time extra_low[$];
-    time limit;
+    time limit=0;
     time used=0;
+    bit owns_bus;
   endclass
 endpackage
 

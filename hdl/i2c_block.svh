@@ -175,14 +175,14 @@ function automatic byte unsigned crc8_step(input byte unsigned prev,v);
 endfunction
 // SMBus 3.3.1. Set to 32 on a legacy 32-byte bus.
 int unsigned smb_max_block=255;
-task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigned cmd,
+task automatic smb_transfer(input smb_op_t op,input bit [6:0] target,input byte unsigned cmd,
     input byte unsigned outgoing[$],input bit use_pec,
-    output byte unsigned incoming[$],output int unsigned status);
+    output byte unsigned incoming[$],output int unsigned status,
+    input smb_clock_plan plan);
   byte unsigned prefix[$],crc,v;
   bit [6:0] addr;
   logic ack;
   bit dynamic_count,read_only;
-  smb_clock_plan plan;
   int n;
   status=0; incoming.delete(); addr=target; crc=0; n=0; dynamic_count=0;
   read_only=op inside {RECEIVE_BYTE,QUICK_READ,ALERT_RESPONSE};
@@ -209,13 +209,9 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
     BLOCK_READ,BLOCK_PROCESS_CALL:dynamic_count=1;
     default:n=0;
   endcase
-  if(smb_controller_extra_low.size()) begin
-    plan=new();
-    plan.extra_low=smb_controller_extra_low;
-    plan.limit=smb_controller_stretch_limit;
-  end
   sda_low=0; scl_low=0; wait_high();
   if(sda!==1) begin status=3; return; end
+  if(plan!=null) plan.owns_bus=1;
   sda_low=1; tick(); scl_low=1;
   if(!read_only) begin
     prefix.push_front({addr,1'b0});
@@ -249,9 +245,93 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
     end
   end
   if(status!=3) begin sda_low=1; tick(); release_scl(plan); wait_high(); end
+  if(plan!=null) plan.owns_bus=0;
   sda_low=0; scl_low=0; tick();
 endtask
 
+time smb_controller_clock_low_timeout=0;
+time smb_controller_stop_timeout=35ms;
+longint unsigned smb_controller_clock_low_timeouts=0;
+longint unsigned smb_controller_recovery_stops=0;
+
+task automatic smb_wait_clock_low_timeout(input time limit);
+  bit expired;
+  forever begin
+    wait(scl===1'b0);
+    expired=0;
+    fork begin
+      fork
+        wait(scl!==1'b0);
+        begin
+          #(limit);
+          #0;
+          expired=scl===1'b0;
+        end
+      join_any
+      disable fork;
+    end join
+    if(expired) return;
+  end
+endtask
+
+task automatic smb_recover_stop(input time limit);
+  bit stopped;
+  stopped=0;
+  fork begin
+    fork
+      begin
+        // Establish SDA low while SCL is low, then release SCL first.
+        scl_low=1; tick();
+        sda_low=1; tick();
+        scl_low=0; wait_high();
+        sda_low=0; tick();
+        stopped=scl===1'b1 && sda===1'b1;
+      end
+      #(limit);
+    join_any
+    disable fork;
+  end join
+  sda_low=0; scl_low=0;
+  if(stopped) smb_controller_recovery_stops++;
+endtask
+
+task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigned cmd,
+    input byte unsigned outgoing[$],input bit use_pec,
+    output byte unsigned incoming[$],output int unsigned status);
+  smb_clock_plan plan;
+  time clock_limit,stop_limit;
+  bit expired;
+  clock_limit=smb_controller_clock_low_timeout;
+  stop_limit=smb_controller_stop_timeout;
+  if(clock_limit && !stop_limit)
+    $fatal(1,"SMBus clock-low detection requires a positive STOP recovery budget");
+  if(clock_limit || smb_controller_extra_low.size()) begin
+    plan=new();
+    plan.extra_low=smb_controller_extra_low;
+    plan.limit=smb_controller_stretch_limit;
+  end
+  if(!clock_limit) begin
+    smb_transfer(op,target,cmd,outgoing,use_pec,incoming,status,plan);
+    return;
+  end
+  expired=0;
+  fork begin
+    fork
+      smb_transfer(op,target,cmd,outgoing,use_pec,incoming,status,plan);
+      begin
+        smb_wait_clock_low_timeout(clock_limit);
+        expired=1;
+      end
+    join_any
+    disable fork;
+  end join
+  if(expired) begin
+    smb_controller_clock_low_timeouts++;
+    incoming.delete(); status=6;
+    if(plan.owns_bus) smb_recover_stop(stop_limit);
+    sda_low=0; scl_low=0;
+  end
+endtask
 
 // Isolate disable fork from independent bus workers.
 task automatic smb_deadline(input smb_op_t op,input bit [6:0] target,

@@ -76,4 +76,4 @@ See [I2C storage with SMBus ARP and command routing](arp_storage.md). Runtime qu
 
 ## Clock-low timeout and clock extension
 
-See [SMBus target clock-low timeout](smbus_clock_timeout.md) for recovery from a continuous low interval on the resolved bus. Use the [cumulative target stretch limit](smbus_stretch_limit.md) to bound target-driven holds across a complete message. See [controller clock extension](smbus_controller_stretch.md) to schedule controller holds and apply a per-byte budget.
+See [SMBus target clock-low timeout](smbus_clock_timeout.md) for recovery from a continuous low interval on the resolved bus. Use the [cumulative target stretch limit](smbus_stretch_limit.md) to bound target-driven holds across a complete message. See [controller clock extension](smbus_controller_stretch.md) to schedule controller holds and apply a per-byte budget. The [controller SCL timeout](smbus_controller_clock_timeout.md) can abort an active command and attempt STOP recovery.
