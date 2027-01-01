@@ -54,7 +54,37 @@ Each completed segment publishes a packet. The write and read parts of a combine
 
 Enable smb_host_notify on one managed responder to accept the Host Notify address 08h. Its observation id is the originating device address. The host-side HOST_NOTIFY operation takes that originating address as target and two data bytes.
 
-For [SMBALERT# and ARA](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf) drive a shared open-drain alert net externally from each target's smb_alert_pending bit. Set that bit to signal an event. Use distinct target addresses and match smb_alert_pec with the controller PEC selection. Only pending targets acknowledge the read at 0Ch. They arbitrate while sending their own address. The winner clears pending on the final NACK. Other devices remain pending. Repeat ALERT_RESPONSE until the alert net releases. Address writes to 0Ch receive no ACK.
+For [SMBALERT# and ARA](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf) connect a shared open-drain alert net from each target's smbalert_drive_low output. Set that bit to signal an event. Use distinct target addresses and match smb_alert_pec with the controller PEC selection. Only pending targets acknowledge the read at 0Ch. They arbitrate while sending their own address. The winner clears pending on the final NACK. Other devices remain pending. Address writes to 0Ch receive no ACK.
+
+### Drain SMBALERT# through repeated ARA reads
+
+Connect the responder's `smbalert_drive_low` to an open-drain alert net and bind the resolved net to `smbalert_n` on the controller. Set `smb_alert_pending` on a target to request service. The optional `smb_alert_low_bit` sets bit 0 of its response octet, which can be zero or one. The upper seven bits remain the target address. Set the same ARA PEC policy on all participating targets and the controller.
+
+~~~systemverilog
+tri1 alert_n;
+assign alert_n = first_target.smbalert_drive_low ? 1'b0 : 1'bz;
+assign alert_n = second_target.smbalert_drive_low ? 1'b0 : 1'bz;
+assign controller.smbalert_n = alert_n;
+~~~
+
+Start `i2c_smb_alert_drain_seq` or call `smb_alert_drain`. With `p_use_alert_pin=1`, a high line completes immediately and a low line triggers ARA reads until it is released. Clear `p_use_alert_pin` to poll using repeated ARA reads until the address is NACKed. The target arbitration determines the order of responses. Each entry of `p_records` retains the reporting address and the low bit. Only complete, valid replies are appended.
+
+`p_budget` bounds the full drain in simulation time, and `p_max_responses` limits the number of accepted replies. When using the pin, the controller checks for release before reporting that the count limit is reached. When polling, reaching the limit leaves further alerts for another call. Configure the UVM watchdog to cover the full drain and check the inherited completion field before using command outputs after reset or watchdog cancellation.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Alert line released or polling found no target |
+| 1 | Invalid budget or response limit |
+| 2 | ARA address NACK while SMBALERT# is still low |
+| 3 | Bus busy or arbitration lost |
+| 4 | Reset interrupted the direct call |
+| 5 | PEC mismatch or an unknown PEC sample |
+| 6 | Overall budget or configured SCL timeout expired |
+| 7 | Invalid or unknown ARA data or SDA sample |
+| 8 | SMBALERT# is unknown or undriven in pin mode |
+| 9 | Response limit reached |
+
+[SMBus 3.3.1, Appendix A and Figures 65–66](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=74)
 
 Implementation only. Runtime qualification remains pending.
 

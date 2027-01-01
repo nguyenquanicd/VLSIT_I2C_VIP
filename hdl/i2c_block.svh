@@ -180,6 +180,7 @@ task automatic smb_transfer(input smb_op_t op,input bit [6:0] target,input byte 
     output byte unsigned incoming[$],output int unsigned status,
     input smb_clock_plan plan);
   byte unsigned prefix[$],crc,v;
+  logic [7:0] sampled;
   bit [6:0] addr;
   logic ack;
   bit dynamic_count,read_only;
@@ -226,7 +227,9 @@ task automatic smb_transfer(input smb_op_t op,input bit [6:0] target,input byte 
     end else if(!status && use_pec) put_checked(crc,status,0,plan);
   end
   if(!status && (read_only || n || dynamic_count)) begin
-    put_checked({addr,1'b1},status,0,plan); crc=crc8_step(crc,{addr,1'b1});
+    put_checked({addr,1'b1},status,op==ALERT_RESPONSE,plan);
+    if(op==ALERT_RESPONSE && status==5) status=7;
+    crc=crc8_step(crc,{addr,1'b1});
     if(dynamic_count && !status) begin
       for(int j=7;j>=0;j--) cycle_bit(1,v[j],plan);
       n=v; crc=crc8_step(crc,v);
@@ -237,11 +240,12 @@ task automatic smb_transfer(input smb_op_t op,input bit [6:0] target,input byte 
       if(plan!=null) plan.used=0;
     end
     for(int i=0;i<n+int'(use_pec) && !status;i++) begin
-      for(int j=7;j>=0;j--) cycle_bit(1,v[j],plan);
-      cycle_bit(i+1==n+int'(use_pec),ack,plan);
+      for(int j=7;j>=0;j--) cycle_bit(1,sampled[j],plan);
+      if($isunknown(sampled)) status=i<n?7:5;
+      cycle_bit(status!=0 || i+1==n+int'(use_pec),ack,plan);
       if(plan!=null) plan.used=0;
-      if(i<n) begin incoming.push_back(v); crc=crc8_step(crc,v); end
-      else if(v!=crc) status=5;
+      if(!status && i<n) begin incoming.push_back(sampled); crc=crc8_step(crc,sampled); end
+      else if(!status && sampled!==crc) status=5;
     end
   end
   if(status!=3) begin sda_low=1; tick(); release_scl(plan); wait_high(); end
@@ -349,6 +353,51 @@ task automatic smb_deadline(input smb_op_t op,input bit [6:0] target,
   end join
   if(!done) begin
     sda_low=0; scl_low=0; result.delete(); status=6;
+  end
+endtask
+
+// Complete one ARA at a time and retain only replies that pass its checks.
+task automatic smb_alert_drain(input bit use_alert_pin,input bit use_pec,
+    input int unsigned max_responses,input time budget,
+    output i2c_service_types::smb_alert_reply_t records[$],output int unsigned status);
+  byte unsigned incoming[$];
+  i2c_service_types::smb_alert_reply_t record_data;
+  bit finished;
+  records.delete(); status=1; finished=0;
+  if(rst_n!==1) begin status=4; return; end
+  if(!max_responses || !budget || $isunknown(budget)) return;
+
+  fork begin
+    fork
+      begin
+        forever begin
+          status=0;
+          if(use_alert_pin && smbalert_n!==1'b0) begin
+            if(smbalert_n!==1'b1) status=8;
+            break;
+          end
+          if(records.size()>=max_responses) begin status=9; break; end
+          smbus(ALERT_RESPONSE,7'h0c,0,{},use_pec,incoming,status);
+          if(status==2 && !incoming.size()) begin
+            if(!use_alert_pin || smbalert_n===1'b1) status=0;
+            else if(smbalert_n!==1'b0) status=8;
+            break;
+          end
+          if(status) break;
+          if(incoming.size()!=1 || $isunknown(incoming[0])) begin status=7; break; end
+          record_data='{address:incoming[0][7:1],low_bit:incoming[0][0]};
+          records.push_back(record_data);
+        end
+        finished=1;
+      end
+      #(budget);
+      wait(rst_n!==1);
+    join_any
+    disable fork;
+  end join
+  if(!finished || rst_n!==1) begin
+    scl_low=0; sda_low=0;
+    status=rst_n===1?6:4;
   end
 endtask
 

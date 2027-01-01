@@ -6,6 +6,11 @@ typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WOR
               BLOCK_PROCESS_CALL,HOST_NOTIFY,ALERT_RESPONSE,
               WRITE_32,READ_32,WRITE_64,READ_64} smb_op_t;
 
+  typedef struct packed {
+    bit [6:0] address;
+    bit low_bit;
+  } smb_alert_reply_t;
+
   class smb_clock_plan;
     time extra_low[$];
     time limit=0;
@@ -22,6 +27,7 @@ interface i2c_if(input logic clk, rst_n);
   logic sda_low;
   wire scl;
   wire sda;
+  wire smbalert_n;
   modport peer(input scl_low, sda_low, output scl, sda);
   int unsigned phase_ticks=1;
   task automatic tick(); repeat(phase_ticks) @(negedge clk); endtask

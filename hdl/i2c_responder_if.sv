@@ -195,7 +195,9 @@ interface i2c_responder_if  (
   endtask
   import i2c_service_types::*;
   bit smb_enabled,smb_host_notify;
-  bit smb_alert_pending,smb_alert_pec;
+  bit smb_alert_pending,smb_alert_pec,smb_alert_low_bit;
+  wire smbalert_drive_low=rst_n===1 && running && smb_enabled && !ten_bit &&
+                          (!arp_enabled || arp_valid) && smb_alert_pending;
   int unsigned smb_reply_cycles=10000;
   int unsigned smb_max_block=255;
   smb_rule smb_commands[int];
@@ -397,7 +399,7 @@ interface i2c_responder_if  (
     packet q;
     byte unsigned frame[$],crc_input[$];
     q=new(); q.meta=ALERT_RESPONSE; q.address=address; q.write=0;
-    frame.push_back({address[6:0],1'b0});
+    frame.push_back({address[6:0],smb_alert_low_bit});
     crc_input='{8'h19,frame[0]};
     if(smb_alert_pec) frame.push_back(pec(crc_input));
     acknowledge(1);
@@ -739,7 +741,7 @@ interface i2c_responder_if  (
       if(smb_alias_enabled) prior=null;
       if(arp_enabled && !arp_valid) return;
       if(smb_enabled && !ten_bit && address_byte[7:1]==7'h0c) begin
-        if(rd && smb_alert_pending) smb_alert_response();
+        if(rd && smbalert_drive_low) smb_alert_response();
         return;
       end
       if(smb_enabled && !ten_bit && smb_host_notify && address_byte==8'h10) begin

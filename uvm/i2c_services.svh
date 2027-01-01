@@ -104,6 +104,40 @@ class i2c_smbus_cmd extends i2c_service_item;
 endclass
 typedef i2c_service_seq #(i2c_smbus_cmd) i2c_smbus_seq;
 
+class i2c_smb_alert_drain_cmd extends i2c_service_item;
+  `uvm_object_utils(i2c_smb_alert_drain_cmd)
+  bit p_use_alert_pin=1,p_pec=0;
+  int unsigned p_max_responses=16;
+  time p_budget=10ms;
+  i2c_service_types::smb_alert_reply_t p_records[$];
+  int unsigned p_status;
+
+  function new(string name="i2c_smb_alert_drain_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_smb_alert_drain_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_use_alert_pin=src.p_use_alert_pin; p_pec=src.p_pec;
+    p_max_responses=src.p_max_responses; p_budget=src.p_budget;
+    p_records=src.p_records; p_status=src.p_status;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_smb_alert_drain_cmd other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    return p_use_alert_pin==other.p_use_alert_pin && p_pec==other.p_pec &&
+           p_max_responses==other.p_max_responses && p_budget===other.p_budget &&
+           p_records===other.p_records && p_status==other.p_status &&
+           super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.smb_alert_drain(p_use_alert_pin,p_pec,p_max_responses,p_budget,p_records,p_status);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_smb_alert_drain_cmd) i2c_smb_alert_drain_seq;
+
 class i2c_smb_deadline_cmd extends i2c_service_item;
   `uvm_object_utils(i2c_smb_deadline_cmd)
   i2c_service_types::smb_op_t p_op; // input
