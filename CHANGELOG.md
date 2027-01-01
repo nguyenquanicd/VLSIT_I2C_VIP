@@ -129,3 +129,7 @@ Added General Call software reset, address programming and hardware source polic
 ## I2C START byte preamble
 
 Added a released ninth bit and repeated START before addressed transfers, optional High-speed handoff, responder recognition, passive framing, and controller/UVM options. [Integration](spec/start_byte.md). Runtime qualification deferred.
+
+## I2C Ultra Fast-mode
+
+Added a push-pull UFm write-chain controller, input-only target and passive monitor, timing configuration, START byte, General Call, and UVM interfaces. [Integration](spec/ultra_fast_mode.md). Runtime qualification deferred.

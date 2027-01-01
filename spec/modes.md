@@ -29,3 +29,7 @@ See the [combined mode API](combinations.md). Runtime qualification is deferred.
 ## SMBus ARP responder with UDID arbitration
 
 See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.
+
+## Ultra Fast-mode
+
+See [UFm push-pull controller, receive-only target and passive capture](ultra_fast_mode.md).

@@ -12,4 +12,5 @@ package i2c_vip_pkg;
   `include "i2c_seq.svh"
   `include "i2c_library.svh"
   `include "i2c_responder.svh"
+  `include "i2c_ufm.svh"
 endpackage
