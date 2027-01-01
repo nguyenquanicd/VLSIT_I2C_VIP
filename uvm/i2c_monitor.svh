@@ -177,7 +177,7 @@ endclass
 
 class i2c_arp_record extends uvm_object;
   typedef enum {PREPARE,RESET_GENERAL,GET_UDID_GENERAL,ASSIGN_ADDRESS,
-                RESET_DIRECTED,GET_UDID_DIRECTED,INVALID} operation_t;
+                RESET_DIRECTED,GET_UDID_DIRECTED,NOTIFY_CONTROLLER,INVALID} operation_t;
   operation_t operation=INVALID;
   logic [7:0] command,expected_pec,observed_pec;
   logic [127:0] udid;
@@ -228,9 +228,9 @@ class i2c_monitor extends uvm_monitor;
   endfunction
 
   function automatic void decode_arp_segment(input i2c_transfer f,
-      input i2c_arp_record r,input int payload_count,input bit final_segment);
+      input i2c_arp_record r,input int payload_count,input bit final_segment,input bit use_pec=1);
     int expected_count;
-    expected_count=payload_count+int'(final_segment);
+    expected_count=payload_count+int'(final_segment && use_pec);
     r.finished=f.finished;
     r.framing_error|=f.malformed || f.aborted_by_reset || f.repeated_end==final_segment;
     r.ack_error|=f.header_ack!==1;
@@ -239,12 +239,12 @@ class i2c_monitor extends uvm_monitor;
     foreach(f.words[i]) begin
       if(i<f.ninth.size() && f.ninth[i]!== (f.read_en && i==expected_count-1)) r.ack_error=1;
       if(i<payload_count) r.expected_pec=pec_byte(r.expected_pec,f.words[i][7:0]);
-      else if(final_segment && i==payload_count) begin
+      else if(use_pec && final_segment && i==payload_count) begin
         r.pec_present=1;
         r.observed_pec=f.words[i][7:0];
       end
     end
-    if(final_segment) r.pec_error=!r.pec_present ||
+    if(use_pec && final_segment) r.pec_error=!r.pec_present ||
       $isunknown({r.observed_pec,r.expected_pec}) || r.observed_pec!==r.expected_pec;
   endfunction
 
@@ -281,6 +281,23 @@ class i2c_monitor extends uvm_monitor;
       end
       r.framing_error=1; r.pec_error=1;
       arp_observed.write(r);
+    end
+    if(!f.ten_bit && !f.hs_mode && f.header===8'h10 && f.words.size()>=3 &&
+       f.words[1][7:0]===0 && f.words[2][7:0]===0) begin
+      r=new();
+      r.operation=i2c_arp_record::NOTIFY_CONTROLLER;
+      r.started=f.started;
+      r.expected_pec=0;
+      if($isunknown(f.words[0][7:0]) || f.words[0][0]!==0 ||
+         !(f.words[0][7:1] inside {[7'h08:7'h77]})) r.framing_error=1;
+      else begin
+        r.command_address=f.words[0][7:1];
+        r.device_address=r.command_address;
+        r.device_address_valid=1;
+      end
+      decode_arp_segment(f,r,3,1,0);
+      arp_observed.write(r);
+      return;
     end
     if(!address_frame || f.header!==8'hc2 || !f.words.size()) return;
     r=new();

@@ -19,6 +19,16 @@ Before sending Assign Address the controller records the new address in arp_pend
 
 The [SMBus service](smbus.md) transport statuses apply. Status 8 indicates exhaustion and 9 a repeated UDID. Status 10 indicates conflicting ownership, an incompatible pending allocation or a missing entry for release or reconciliation. Status 11 indicates a directed identity mismatch. A successful pass can still leave journal entries for absent devices.
 
+## Notify ARP Controller
+
+Use `i2c_if.notify_arp_controller(source,budget,status)` or `i2c_notify_arp_controller_seq` to model a device requesting address resolution after power-up or a collision. Drive the request from the device-side controller interface, with the reporting address selected by the bench. The helper sends SMBus Host Notify to host address 08h with a zero 16-bit data word and no PEC, using the existing arbitration and timeout path.
+
+Enable `smb_enabled`, `smb_host_notify`, and `smb_arp_notify_enable` on the host responder. It records a valid zero-data notification after STOP. Call `take_arp_notifications(sources,count)` to consume the accumulated requests. The bitmap coalesces duplicate sources and the count includes repeats. A nonzero Host Notify data word remains ordinary Host Notify traffic. The host can then run `arp_managed` using its usual reservation policy. The reported address triggers discovery and is not itself a confirmed lease.
+
+The passive `arp_observed` stream emits a `NOTIFY_CONTROLLER` record for the same wire format. A passive notification carries the reporting address and does not contain a UDID.
+
+[SMBus 3.3.1, Notify ARP Controller](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=60)
+
 ## UVM example
 
 Address 21h is excluded. Address 26h is reserved for the supplied UDID. Recovery sequences are i2c_arp_reconcile_seq and i2c_arp_release_seq.

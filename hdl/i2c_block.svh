@@ -356,6 +356,17 @@ task automatic smb_deadline(input smb_op_t op,input bit [6:0] target,
   end
 endtask
 
+// Notify uses Host Notify framing with a zero data word and no PEC.
+task automatic notify_arp_controller(input logic [6:0] source,input time budget,
+                                     output int unsigned status);
+  byte unsigned payload[$],ignored[$];
+  status=1;
+  if(rst_n!==1) begin status=4; return; end
+  if($isunknown({source,budget}) || !budget || !(source inside {[7'h08:7'h77]})) return;
+  payload='{8'h00,8'h00};
+  smb_deadline(HOST_NOTIFY,source,8'h00,payload,0,budget,ignored,status);
+endtask
+
 // Complete one ARA at a time and retain only replies that pass its checks.
 task automatic smb_alert_drain(input bit use_alert_pin,input bit use_pec,
     input int unsigned max_responses,input time budget,

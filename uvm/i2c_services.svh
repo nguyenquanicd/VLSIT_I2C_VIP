@@ -429,6 +429,22 @@ class i2c_arp_directed_cmd extends i2c_service_item;
 endclass
 typedef i2c_service_seq #(i2c_arp_directed_cmd) i2c_arp_directed_seq;
 
+class i2c_notify_arp_controller_cmd extends i2c_service_item;
+  logic [6:0] p_source;
+  time p_budget=10ms;
+  `uvm_object_utils_begin(i2c_notify_arp_controller_cmd)
+    `uvm_field_int(p_source,UVM_DEFAULT)
+    `uvm_field_int(p_budget,UVM_DEFAULT)
+  `uvm_object_utils_end
+  function new(string name="i2c_notify_arp_controller_cmd");
+    super.new(name);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.notify_arp_controller(p_source,p_budget,status);
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_notify_arp_controller_cmd) i2c_notify_arp_controller_seq;
+
 class i2c_combined_transfer_cmd extends i2c_service_item;
   `uvm_object_utils(i2c_combined_transfer_cmd)
   bit p_use_pec;

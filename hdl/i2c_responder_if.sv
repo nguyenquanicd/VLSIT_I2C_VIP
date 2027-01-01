@@ -195,6 +195,18 @@ interface i2c_responder_if  (
   endtask
   import i2c_service_types::*;
   bit smb_enabled,smb_host_notify;
+  bit smb_arp_notify_enable;
+  bit [127:0] smb_arp_notify_sources;
+  longint unsigned smb_arp_notify_count=0;
+
+  function automatic bit take_arp_notifications(output bit [127:0] sources,
+                                                 output longint unsigned count);
+    sources=smb_arp_notify_sources;
+    count=smb_arp_notify_count;
+    smb_arp_notify_sources='0;
+    smb_arp_notify_count=0;
+    return count!=0;
+  endfunction
   bit smb_alert_pending,smb_alert_pec,smb_alert_low_bit;
   wire smbalert_drive_low=rst_n===1 && running && smb_enabled && !ten_bit &&
                           (!arp_enabled || arp_valid) && smb_alert_pending;
@@ -329,6 +341,7 @@ interface i2c_responder_if  (
               if(smb_host_notify && header==8'h10) begin
                 rule=new(); rule.op=HOST_NOTIFY; r=new();
                 q.meta=HOST_NOTIFY; q.id=v[7:1]; written=2; expected=3; known_length=1;
+                if(v[0]) q.code=1;
               end else if(!smb_commands.exists(v)) q.code=2;
               else begin
                 rule=smb_commands[v]; r=rule.response; q.meta=rule.op;
@@ -390,6 +403,12 @@ interface i2c_responder_if  (
           prior=new(); prior.rule=rule; prior.prefix=crc_input; prior.length=written;
         end
       end
+    end
+    if(!q.code && !again && smb_arp_notify_enable && header==8'h10 &&
+       q.meta==HOST_NOTIFY && q.id inside {[8:119]} &&
+       q.data.size()==3 && q.data[1]===0 && q.data[2]===0) begin
+      smb_arp_notify_sources[q.id[6:0]]=1;
+      smb_arp_notify_count++;
     end
     notify_request(q);
   endtask
@@ -732,6 +751,12 @@ interface i2c_responder_if  (
         if(again) continue;
         return;
       end
+      if(smb_enabled && !ten_bit && smb_host_notify && address_byte==8'h10) begin
+        prior=null;
+        smb_segment(address_byte,prior,again);
+        if(again) continue;
+        return;
+      end
       if(smb_alias_enabled && address_byte[7:1]===smb_alias_address) begin
         // Keep a combined SMBus request only across its own repeated START.
         smb_segment(address_byte,prior,again);
@@ -742,11 +767,6 @@ interface i2c_responder_if  (
       if(arp_enabled && !arp_valid) return;
       if(smb_enabled && !ten_bit && address_byte[7:1]==7'h0c) begin
         if(rd && smbalert_drive_low) smb_alert_response();
-        return;
-      end
-      if(smb_enabled && !ten_bit && smb_host_notify && address_byte==8'h10) begin
-        smb_segment(address_byte,prior,again);
-        if(again) continue;
         return;
       end
       if(address_byte[7:3]==5'b00001) begin
@@ -974,6 +994,7 @@ interface i2c_responder_if  (
       end
       idle();
       smb_alert_pending=0;
+      smb_arp_notify_sources='0; smb_arp_notify_count=0;
       storage_pointer=0; busy_until=0; general_resets=0; general_address_updates=0;
       smb_clock_low_timeouts=0; smb_target_stretch_timeouts=0;
       invalidate_tickets();
