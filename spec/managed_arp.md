@@ -21,7 +21,7 @@ The [SMBus service](smbus.md) transport statuses apply. Status 8 indicates exhau
 
 ## Notify ARP Controller
 
-Use `i2c_if.notify_arp_controller(source,budget,status)` or `i2c_notify_arp_controller_seq` to model a device requesting address resolution after power-up or a collision. Drive the request from the device-side controller interface, with the reporting address selected by the bench. The helper sends SMBus Host Notify to host address 08h with a zero 16-bit data word and no PEC, using the existing arbitration and timeout path.
+Use `i2c_if.notify_arp_controller(source,budget,status)` or `i2c_notify_arp_controller_seq` to model a device requesting address resolution after power-up or a collision. Drive the request from the device-side controller interface, with the reporting address selected by the bench. The helper sends SMBus Host Notify to host address 08h with a zero 16-bit data word and no PEC, using the existing arbitration and timeout path. The responder can also send it automatically after a [collision at its assigned address](discovery.md#collisions-at-the-assigned-address).
 
 Enable `smb_enabled`, `smb_host_notify`, and `smb_arp_notify_enable` on the host responder. It records a valid zero-data notification after STOP. Call `take_arp_notifications(sources,count)` to consume the accumulated requests. The bitmap coalesces duplicate sources and the count includes repeats. A nonzero Host Notify data word remains ordinary Host Notify traffic. The host can then run `arp_managed` using its usual reservation policy. The reported address triggers discovery and is not itself a confirmed lease.
 

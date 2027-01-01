@@ -26,6 +26,14 @@ For a PTA, the initial `arp_valid` and `address` values seed the simulated nonvo
 
 [SMBus 3.3.1, Table 9](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=53) · [General Reset Device](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=55) · [Directed Reset Device](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=59)
 
+## Collisions at the assigned address
+
+An ARP responder detects a collision when it releases SDA for a `1` data bit but samples `0` during a read at its assigned address. It stops driving the rest of the response, records status 3 and increments `arp_read_collisions`. With `arp_random_id`, it regenerates the low 32 UDID bits at that point. This applies to ordinary replies, register storage reads and SMBus service reads, including count and PEC bytes. General Get UDID arbitration follows its own collision rules.
+
+To enable automatic Host Notify, call `configure_arp_collision_notify(bus, bus_free, budget)` before `serve()`. Connect `bus` to a dedicated `i2c_if` open-drain controller port on the same wires and reset, and configure its clock timing. Use a bus-free interval for the selected SMBus speed and a deadline long enough to send Host Notify. The responder waits for STOP and the bus-free interval before one notification attempt using the colliding address and a zero data word. Prepare to ARP cancels a pending notification. Read `arp_notify_attempts` and `arp_notify_status` for the attempt count and latest result. The existing manual notification API can be used for power-up notifications or a failed attempt.
+
+[SMBus 3.3.1, random number requirements](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=53) · [Notify ARP Controller](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=60)
+
 ## Fixed-address devices
 
 Set the UDID with capability bits 127:126 equal to zero, then call `configure_fixed_arp(address, discoverable)` before `serve()`. A discoverable fixed device participates in general ARP and acknowledges Assign Address at its existing address. An assignment requesting a different address is rejected. Set `discoverable=0` to enable directed Get UDID only. Fixed devices retain the address across resets. Devices using the existing assignable profile should set the UDID capability bits to their actual address type.

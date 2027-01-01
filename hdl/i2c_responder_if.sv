@@ -110,6 +110,44 @@ interface i2c_responder_if  (
   bit [6:0] arp_default_addr;
   bit arp_stored_valid;
   bit [6:0] arp_stored_address;
+  bit arp_assigned;
+  virtual i2c_if arp_notify_bus;
+  time arp_notify_bus_free,arp_notify_budget;
+  bit arp_notify_pending,arp_notify_stop_seen,arp_notify_active;
+  bit [6:0] arp_notify_address;
+  longint unsigned arp_read_collisions,arp_notify_attempts;
+  int unsigned arp_notify_status;
+
+  function automatic bit configure_arp_collision_notify(input virtual i2c_if bus,
+      input time bus_free,input time budget);
+    if(running || bus==null || !bus_free || !budget || $isunknown({bus_free,budget})) return 0;
+    arp_notify_bus=bus;
+    arp_notify_bus_free=bus_free;
+    arp_notify_budget=budget;
+    return 1;
+  endfunction
+
+  // Drive only data bits here. A low receiver ACK is not a collision.
+  task automatic send_target_octet(input logic [7:0] value,input bit assigned_read,
+      output bit collision);
+    collision=0;
+    for(int j=7;j>=0;j--) begin
+      sda_low=!value[j];
+      @(posedge scl);
+      if(assigned_read && value[j]===1'b1 && sda===1'b0) begin
+        collision=1;
+        arp_read_collisions++;
+        if(arp_random_id) udid[31:0]=$urandom();
+        if(arp_notify_bus!=null) begin
+          arp_notify_address=address[6:0];
+          arp_notify_stop_seen=0;
+          arp_notify_pending=1;
+        end
+        return;
+      end
+      @(negedge scl);
+    end
+  endtask
 
   function automatic bit configure_fixed_arp(input logic [6:0] fixed_address,input bit discoverable);
     if(running || ten_bit || $isunknown(fixed_address) ||
@@ -131,12 +169,17 @@ interface i2c_responder_if  (
     else if(arp_has_default) begin
       address={3'b0,arp_default_addr};
       arp_valid=1;
+      arp_assigned=0;
     end else if(arp_persistent) begin
       if(power_on) begin
         arp_valid=arp_stored_valid;
+        arp_assigned=arp_valid;
         if(arp_valid) address={3'b0,arp_stored_address};
       end
-    end else arp_valid=0;
+    end else begin
+      arp_valid=0;
+      arp_assigned=0;
+    end
     if(arp_random_id && !arp_fixed && !arp_persistent && (!power_on || !arp_has_default))
       udid[31:0]=$urandom();
   endfunction
@@ -212,13 +255,17 @@ interface i2c_responder_if  (
         if(field!==pec(bytes)) begin q.code=5; match=0; end
         acknowledge(match);
         if(match) case(cmd)
-          1: arp_resolved=0;
+          1: begin
+            arp_resolved=0;
+            arp_notify_pending=0;
+          end
           2: reset_arp_state();
           default: reset_arp_state();
           4: begin
             address={3'b0,v[7:1]};
             arp_valid=1;
             arp_resolved=1;
+            arp_assigned=!arp_fixed;
             if(arp_persistent) begin
               arp_stored_address=v[7:1];
               arp_stored_valid=1;
@@ -352,10 +399,11 @@ interface i2c_responder_if  (
         begin
           if(rd) begin
             foreach(stream[i]) begin
+              bit collision;
               sda_low=!stream[i][7]; hold_byte(r,i);
-              for(int j=7;j>=0;j--) begin
-                sda_low=!stream[i][j]; @(posedge scl); @(negedge scl);
-              end
+              send_target_octet(stream[i],arp_enabled && arp_assigned &&
+                                header[7:1]==address[6:0],collision);
+              if(collision) begin q.code=3; break; end
               sda_low=0; @(posedge scl);
               q.data.push_back(stream[i]); q.count++; q.side.push_back({31'b0,sda});
               if(sda!==0) begin
@@ -537,7 +585,7 @@ interface i2c_responder_if  (
       fork
         begin
           logic [7:0] v;
-          bit accept_byte,is_pointer;
+          bit accept_byte,is_pointer,collision;
           if(q.write) forever begin
             read_octet(v);
             is_pointer=received<pointer_bytes;
@@ -567,9 +615,8 @@ interface i2c_responder_if  (
           end else forever begin
             v=storage.exists(storage_pointer)?storage[storage_pointer]:storage_fill;
             sda_low=!v[7]; storage_hold();
-            for(int j=7;j>=0;j--) begin
-              sda_low=!v[j]; @(posedge scl); @(negedge scl);
-            end
+            send_target_octet(v,arp_enabled && arp_assigned,collision);
+            if(collision) begin q.code=3; break; end
             sda_low=0; @(posedge scl);
             q.data.push_back(v); q.side.push_back({31'b0,sda}); q.count++;
             storage_pointer=advance_pointer(storage_pointer,0); storage_reads++;
@@ -639,7 +686,7 @@ interface i2c_responder_if  (
     end
     if(general_hw_address_valid && !(arp_enabled && arp_fixed)) begin
       address={3'b0,general_hw_address};
-      if(arp_enabled) begin arp_valid=1; arp_resolved=0; end
+      if(arp_enabled) begin arp_valid=1; arp_resolved=0; arp_assigned=0; end
       general_address_updates++;
     end
   endfunction
@@ -843,11 +890,11 @@ interface i2c_responder_if  (
         begin
           if(rd) begin
             foreach(r.data[i]) begin
+              bit collision;
               sda_low=!r.data[i][7];
               hold_byte(r,i);
-              for(int j=7;j>=0;j--) begin
-                sda_low=!r.data[i][j]; @(posedge scl); @(negedge scl);
-              end
+              send_target_octet(r.data[i][7:0],arp_enabled && arp_assigned,collision);
+              if(collision) begin q.code=3; break; end
               sda_low=0; @(posedge scl);
               q.data.push_back(r.data[i]&32'hff);
               q.side.push_back({31'b0,sda}); q.count++;
@@ -922,6 +969,31 @@ interface i2c_responder_if  (
     end
   endtask
 
+  task automatic serve_arp_collision_notify();
+    forever begin
+      bit bus_free;
+      int unsigned status;
+      wait(arp_notify_pending && arp_notify_stop_seen);
+      arp_notify_stop_seen=0;
+      if(scl!==1'b1 || sda!==1'b1) continue;
+      bus_free=0;
+      fork begin
+        fork
+          begin #(arp_notify_bus_free); bus_free=1; end
+          wait(scl!==1'b1 || sda!==1'b1 || !arp_notify_pending);
+        join_any
+        disable fork;
+      end join
+      if(!bus_free || scl!==1'b1 || sda!==1'b1 || !arp_notify_pending) continue;
+      arp_notify_pending=0;
+      arp_notify_active=1;
+      arp_notify_attempts++;
+      arp_notify_bus.notify_arp_controller(arp_notify_address,arp_notify_budget,status);
+      arp_notify_status=status;
+      arp_notify_active=0;
+    end
+  endtask
+
   // Charge only this target's driven intervals. The controller can be
   // driving SCL low at the same time, so this is an upper bound.
   task automatic wait_target_stretch_timeout();
@@ -992,6 +1064,12 @@ interface i2c_responder_if  (
     if(device_id_enabled && ten_bit) $fatal(1,"I2C Device ID requires seven-bit addressing");
     if((smb_clock_low_timeout || smb_target_stretch_limit) && !smb_enabled && !arp_enabled)
       $fatal(1,"SMBus timing limits require SMBus or ARP mode");
+    if(arp_notify_bus!=null) begin
+      if(!arp_enabled || arp_fixed)
+        $fatal(1,"Collision notification requires assignable SMBus ARP addressing");
+      arp_notify_bus.scl_low=0;
+      arp_notify_bus.sda_low=0;
+    end
     if(arp_enabled) begin
       bit initially_valid;
       bit [9:0] initial_address;
@@ -1005,6 +1083,7 @@ interface i2c_responder_if  (
       if(initially_valid && !arp_persistent) begin
         address=initial_address;
         arp_valid=1;
+        arp_assigned=!arp_fixed;
       end
     end
     running=1;
@@ -1017,6 +1096,16 @@ interface i2c_responder_if  (
         fork
           begin forever respond(); end
           wait(rst_n!==1);
+          begin
+            if(arp_notify_bus!=null) forever begin
+              wait_message_edge(1);
+              if(arp_notify_pending) arp_notify_stop_seen=1;
+            end else wait(1'b0);
+          end
+          begin
+            if(arp_notify_bus!=null) serve_arp_collision_notify();
+            else wait(1'b0);
+          end
           begin
             if(smb_clock_low_timeout) begin
               wait_clock_low_timeout();
@@ -1032,6 +1121,12 @@ interface i2c_responder_if  (
         join_any
         disable fork;
         idle();
+        if(arp_notify_active) begin
+          arp_notify_bus.scl_low=0;
+          arp_notify_bus.sda_low=0;
+          arp_notify_status=(rst_n===1)?6:4;
+          arp_notify_active=0;
+        end
         if(rst_n===1 && (clock_timeout || stretch_timeout)) begin
           packet notice;
           invalidate_tickets();
@@ -1052,6 +1147,8 @@ interface i2c_responder_if  (
       idle();
       smb_alert_pending=0;
       if(arp_enabled) reset_arp_state(1);
+      arp_notify_pending=0;
+      arp_notify_stop_seen=0;
       smb_arp_notify_sources='0; smb_arp_notify_count=0;
       storage_pointer=0; busy_until=0; general_resets=0; general_address_updates=0;
       smb_clock_low_timeouts=0; smb_target_stretch_timeouts=0;
