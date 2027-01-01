@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package i2c_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
-  typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ} reserved_kind_t;
+  typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ,START_BYTE} reserved_kind_t;
   class packet;
     reserved_kind_t reserved_kind;
     longint unsigned ticket;
@@ -692,6 +692,22 @@ interface i2c_responder_if  (
       read_octet(address_byte);
       rd=address_byte[0];
       selected_id=device_selected; device_selected=0;
+      if(address_byte===8'h01) begin
+        prior=null; selected10=0;
+        q.reserved_kind=START_BYTE; q.meta=address_byte;
+        @(negedge scl); sda_low=0; @(posedge scl);
+        q.side.push_back({31'b0,sda});
+        if(sda!==1) q.code[0]=1;
+        @(negedge scl);
+        forever begin
+          @(sda);
+          if(scl===1 && !$isunknown(sda)) begin again=sda===0; break; end
+        end
+        if(!again) q.code[2]=1;
+        notify_request(q);
+        if(again) continue;
+        return;
+      end
       if(address_byte===8'h00 && (general_reset_enable || general_program_enable ||
                                   general_hw_limits.num())) begin
         prior=null; selected10=0;

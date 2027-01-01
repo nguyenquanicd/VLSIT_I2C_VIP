@@ -401,13 +401,20 @@ task automatic segment_start(output int unsigned code);
   sda_low=1; tick(); scl_low=1; tick();
 endtask
 
+// A reserved preamble must leave the ninth bit recessive.
+task automatic put_released_prefix(input bit [7:0] value,output int unsigned code);
+  put_checked(value,code,1);
+  if(code==2) code=0;
+  else if(!code) code=8;
+endtask
+
 task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$],reads[$],
     input int unsigned lengths[$],input logic [7:0] outgoing[$],
     input int unsigned budget,output logic [7:0] incoming[$],
     output int unsigned counts[$],completed,status,
     input int unsigned extra_idle,output int unsigned elapsed,output bit data_phase,accepted_address,
     input bit use_pec=0,input int hs_master=-1,
-    input int unsigned prefix_ticks=1,hs_ticks=1);
+    input int unsigned prefix_ticks=1,hs_ticks=1,input bit start_byte=0);
   longint unsigned needed;
   int unsigned pos,rc;
   int selected;
@@ -419,8 +426,8 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
      addresses.size()!=reads.size() || addresses.size()!=lengths.size()) return;
   if($isunknown(hs_master) || hs_master< -1 || hs_master>7) return;
   hs=hs_master>=0;
-  if(hs && (use_pec || $isunknown({prefix_ticks,hs_ticks}) ||
-            !prefix_ticks || !hs_ticks || prefix_ticks<hs_ticks)) return;
+  if((hs || start_byte) && ($isunknown(prefix_ticks) || !prefix_ticks)) return;
+  if(hs && (use_pec || $isunknown(hs_ticks) || !hs_ticks || prefix_ticks<hs_ticks)) return;
   needed=0; crc=0;
   foreach(addresses[i]) begin
     if(addresses[i]>(ten[i]?1023:127) || (reads[i] && !lengths[i])) return;
@@ -436,7 +443,7 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
     fork
       begin
         idle();
-        if(hs) phase_ticks=prefix_ticks;
+        if(hs || start_byte) phase_ticks=prefix_ticks;
         // A high data bit within another transaction is not bus idle.
         // Observe a free interval on consecutive reference edges.
         begin
@@ -448,19 +455,20 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
             else free_samples=0;
           end
         end
-        if(hs) begin
+        if(hs || start_byte) begin
           sda_low=1; tick(); scl_low=1; tick();
-          put_checked({5'b00001,hs_master[2:0]},rc,1);
-          if(rc==2) begin
-            // The released ninth bit ended at the prefix rate.
-            rc=0; phase_ticks=hs_ticks;
-          end else if(!rc) rc=8;
+          if(start_byte) begin
+            put_released_prefix(8'h01,rc);
+            if(!rc && hs) segment_start(rc);
+          end
+          if(!rc && hs) put_released_prefix({5'b00001,hs_master[2:0]},rc);
+          if(!rc) phase_ticks=hs?hs_ticks:1;
         end
         foreach(addresses[i]) begin
           int unsigned addr;
           if(rc) break;
           addr=addresses[i]; data_phase=0;
-          if(!i && !hs) begin
+          if(!i && !hs && !start_byte) begin
             sda_low=1; tick(); scl_low=1; tick();
           end else segment_start(rc);
           if(rc) break;
@@ -527,24 +535,24 @@ task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$
     input int unsigned lengths[$],input logic [7:0] outgoing[$],
     input int unsigned budget,output logic [7:0] incoming[$],
     output int unsigned counts[$],completed,status,input bit use_pec=0,
-    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1);
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,input bit start_byte=0);
   int unsigned elapsed;
   bit data_phase,accepted_address;
   combined_attempt(addresses,ten,reads,lengths,outgoing,budget,incoming,
                    counts,completed,status,0,elapsed,data_phase,accepted_address,use_pec,
-                   hs_master,prefix_ticks,hs_ticks);
+                   hs_master,prefix_ticks,hs_ticks,start_byte);
 endtask
 
 // Device ID selects one participating target within a repeated-START chain.
 task automatic read_device_id(input bit [6:0] target,input int unsigned budget,
     output logic [23:0] identification,output int unsigned status,
-    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1);
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,input bit start_byte=0);
   logic [7:0] incoming[$];
   int unsigned counts[$],completed;
   identification='x; status=1;
   if(!(target inside {[8:119]})) return;
   combined_transfer('{124,124},'{0,0},'{0,1},'{1,3},'{{target,1'b0}},
-                    budget,incoming,counts,completed,status,0,hs_master,prefix_ticks,hs_ticks);
+                    budget,incoming,counts,completed,status,0,hs_master,prefix_ticks,hs_ticks,start_byte);
   if(!status && incoming.size()==3)
     identification={incoming[0],incoming[1],incoming[2]};
   else if(!status) status=5;
@@ -553,7 +561,7 @@ endtask
 // General Call uses the bus-level ACK observed from all participating targets.
 task automatic general_call(input logic [7:0] command,input logic [7:0] payload[$],
     input int unsigned budget,output int unsigned acknowledged,status,
-    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1);
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,input bit start_byte=0);
   logic [7:0] outgoing[$],incoming[$];
   int unsigned counts[$],completed;
   acknowledged=0; status=1;
@@ -563,7 +571,7 @@ task automatic general_call(input logic [7:0] command,input logic [7:0] payload[
   end else if(!(command inside {8'h04,8'h06}) || payload.size()) return;
   outgoing=payload; outgoing.push_front(command);
   combined_transfer('{0},'{0},'{0},'{outgoing.size()},outgoing,budget,
-                    incoming,counts,completed,status,0,hs_master,prefix_ticks,hs_ticks);
+                    incoming,counts,completed,status,0,hs_master,prefix_ticks,hs_ticks,start_byte);
   if(counts.size()) acknowledged=counts[0];
 endtask
 
@@ -574,7 +582,7 @@ task automatic retry_combined(input int unsigned addresses[$],input bit ten[$],r
     input int unsigned budget,backoff[$],input bit retry_address_nack,allow_replay,
     output logic [7:0] incoming[$],output int unsigned counts[$],completed,
     output int unsigned results[$],segments[$],elapsed_ticks[$],output int unsigned status,
-    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,input bit use_pec=0);
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,input bit use_pec=0,input bit start_byte=0);
   int unsigned remaining,elapsed,extra;
   bit data_phase,accepted_address;
   results.delete(); segments.delete(); elapsed_ticks.delete();
@@ -583,7 +591,7 @@ task automatic retry_combined(input int unsigned addresses[$],input bit ten[$],r
   forever begin
     combined_attempt(addresses,ten,reads,lengths,outgoing,remaining,incoming,
                      counts,completed,status,extra,elapsed,data_phase,accepted_address,use_pec,
-                     hs_master,prefix_ticks,hs_ticks);
+                     hs_master,prefix_ticks,hs_ticks,start_byte);
     if(status==1) return;
     results.push_back(status); segments.push_back(completed);
     elapsed_ticks.push_back(elapsed);
@@ -626,7 +634,7 @@ task automatic pointer_transfer(input int unsigned target,input bit ten_bit,rd,
     output logic [7:0] incoming[$],output int unsigned chunks[$],polls[$],
     output int unsigned completed,elapsed_ticks,status,
     input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1,
-    input bit poll_high_speed=1);
+    input bit poll_high_speed=1,input bit start_byte=0);
   int unsigned remaining;
   status=1; completed=0; elapsed_ticks=0;
   incoming.delete(); chunks.delete(); polls.delete();
@@ -661,7 +669,7 @@ task automatic pointer_transfer(input int unsigned target,input bit ten_bit,rd,
     end
     combined_attempt(addresses,ten,reads,sizes,bytes,remaining,received,
                      counts,segments,status,0,used,data_phase,accepted,0,
-                     hs_master,prefix_ticks,hs_ticks);
+                     hs_master,prefix_ticks,hs_ticks,start_byte);
     elapsed_ticks+=used; remaining-=used;
     if(rd) incoming=received;
     if(status) return;
@@ -672,7 +680,7 @@ task automatic pointer_transfer(input int unsigned target,input bit ten_bit,rd,
       polls[$]++;
       combined_attempt('{target},'{ten_bit},'{0},'{0},{},remaining,received,
                        counts,segments,status,poll_gap,used,data_phase,accepted,0,
-                       poll_high_speed?hs_master:-1,prefix_ticks,hs_ticks);
+                       poll_high_speed?hs_master:-1,prefix_ticks,hs_ticks,start_byte);
       elapsed_ticks+=used; remaining-=used;
       if(!status) break;
       if(status!=2 || data_phase) return;

@@ -13,7 +13,7 @@ class i2c_transfer extends uvm_sequence_item;
   bit restarted;
   bit repeated_end;
   bit ten_bit;
-  bit hs_code,hs_mode;
+  bit hs_code,hs_mode,start_byte,after_start_byte;
   bit general_call,device_id_selected;
   bit [6:0] device_id_target;
   bit [2:0] hs_master;
@@ -62,6 +62,7 @@ class i2c_transfer extends uvm_sequence_item;
     repeated_end=source.repeated_end;
     ten_bit=source.ten_bit;
     hs_code=source.hs_code; hs_mode=source.hs_mode; hs_master=source.hs_master;
+    start_byte=source.start_byte; after_start_byte=source.after_start_byte;
     general_call=source.general_call;
     device_id_selected=source.device_id_selected; device_id_target=source.device_id_target;
     segment=source.segment;
@@ -79,7 +80,8 @@ class i2c_transfer extends uvm_sequence_item;
     if(restarted!==other.restarted) return 0;
     if(repeated_end!==other.repeated_end) return 0;
     if(ten_bit!==other.ten_bit || hs_code!=other.hs_code || hs_mode!=other.hs_mode ||
-       hs_master!=other.hs_master) return 0;
+       hs_master!=other.hs_master || start_byte!=other.start_byte ||
+       after_start_byte!=other.after_start_byte) return 0;
     if(general_call!=other.general_call || device_id_selected!=other.device_id_selected ||
        device_id_target!=other.device_id_target || segment!==other.segment) return 0;
     return 1;
@@ -101,6 +103,8 @@ class i2c_transfer extends uvm_sequence_item;
     text={text,$sformatf(" repeated_end=%0h",repeated_end)};
     text={text,$sformatf(" ten_bit=%0h",ten_bit)};
     text={text,$sformatf(" segment=%0h",segment)};
+    if(start_byte) text={text," START byte"};
+    if(after_start_byte) text={text," after START byte"};
     if(general_call) text={text," General Call"};
     if(device_id_selected) text={text,$sformatf(" Device ID target=%02h",device_id_target)};
     text={text," ",reason};
@@ -125,6 +129,8 @@ class i2c_transfer extends uvm_sequence_item;
     recorder.record_field("hs_code",hs_code,1,UVM_BIN);
     recorder.record_field("hs_mode",hs_mode,1,UVM_BIN);
     recorder.record_field("hs_master",hs_master,3,UVM_DEC);
+    recorder.record_field("start_byte",start_byte,1,UVM_BIN);
+    recorder.record_field("after_start_byte",after_start_byte,1,UVM_BIN);
     recorder.record_field("segment",segment,$bits(segment),UVM_HEX);
     recorder.record_field("general_call",general_call,1,UVM_BIN);
     recorder.record_field("device_id_selected",device_id_selected,1,UVM_BIN);
@@ -299,7 +305,7 @@ class i2c_monitor extends uvm_monitor;
     item.finished=$time; outstanding=active_items.size();
     if(item.aborted_by_reset) item.reason="reset";
     else if(item.malformed && !item.reason.len()) item.reason="framing";
-    if(cfg.en_monitor_ap && !item.hs_code && !item.hs_mode &&
+    if(cfg.en_monitor_ap && !item.hs_code && !item.hs_mode && !item.start_byte &&
        !(item.header inside {8'h00,8'hf8,8'hf9})) decode_smb(item);
     internal_ap.write(item);
     post_observe(item);
@@ -353,12 +359,12 @@ class i2c_monitor extends uvm_monitor;
   logic last_scl,last_sda;
   logic [7:0] shift;
   logic [9:0] prior_address;
-  bit prior_ten,hs_active,prior_device_id;
+  bit prior_ten,hs_active,prior_device_id,start_byte_active;
   bit [6:0] prior_device_target;
   bit [2:0] active_master;
   function void flush_decoder();
     pending_smb=null; hs_active=0; active_master=0;
-    prior_device_id=0; prior_device_target=0;
+    prior_device_id=0; prior_device_target=0; start_byte_active=0;
     frame=null; last_scl=1; last_sda=1; prior_ten=0; segment=0;
   endfunction
 
@@ -376,6 +382,12 @@ class i2c_monitor extends uvm_monitor;
         frame.repeated_end=start_seen;
         frame.malformed|=!octets || count>1 ||
           (frame.ten_bit && !frame.read_en && frame.header_ack && octets<2);
+        if(frame.start_byte) begin
+          if(frame.segment!=0 || frame.header_ack!==0 || octets!=1 || !start_seen) begin
+            frame.malformed=1; frame.reason="Invalid START byte preamble";
+          end
+          start_byte_active=!frame.malformed;
+        end
         if(frame.hs_code) begin
           if(frame.header_ack!==0 || octets!=1) begin
             frame.malformed=1; frame.reason="Invalid High-speed master code segment";
@@ -395,10 +407,14 @@ class i2c_monitor extends uvm_monitor;
         prior_ten=frame.ten_bit && frame.header_ack && !frame.malformed;
         publish(frame); frame=null; segment++;
       end
-      if(stop_seen) begin prior_ten=0; prior_device_id=0; segment=0; hs_active=0; active_master=0; return; end
+      if(stop_seen) begin
+        prior_ten=0; prior_device_id=0; segment=0; hs_active=0; active_master=0;
+        start_byte_active=0; return;
+      end
       frame=begin_transfer("segment"); frame.segment=segment;
       frame.hs_mode=hs_active; frame.hs_master=active_master;
-      frame.restarted=segment!=0; count=0; octets=0; shift=0; return;
+      frame.restarted=segment!=0; frame.after_start_byte=start_byte_active;
+      count=0; octets=0; shift=0; return;
     end
     if(frame==null || !rise) return;
     if($isunknown(value)) begin frame.malformed=1; frame.reason="unknown SDA sample"; end
@@ -406,12 +422,13 @@ class i2c_monitor extends uvm_monitor;
     if(!octets) begin
       frame.header=shift; frame.read_en=shift[0]; frame.header_ack=!value;
       frame.address=shift[7:1];
-      frame.general_call=shift===8'h00;
+      frame.general_call=shift===8'h00; frame.start_byte=shift===8'h01;
       if(shift===8'hf9 && prior_device_id) begin
         frame.device_id_selected=1;
         frame.device_id_target=prior_device_target;
       end
-      if(!segment && shift[7:3]===5'b00001 && !$isunknown(shift[2:0])) begin
+      if((!segment || (segment==1 && start_byte_active)) &&
+         shift[7:3]===5'b00001 && !$isunknown(shift[2:0])) begin
         frame.hs_code=1; frame.hs_master=shift[2:0];
       end
       frame.ten_bit=1 && shift[7:3]==5'b11110;

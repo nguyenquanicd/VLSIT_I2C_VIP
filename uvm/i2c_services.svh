@@ -393,6 +393,7 @@ class i2c_combined_transfer_cmd extends i2c_service_item;
   bit p_use_pec;
   int p_hs_master=-1;
   int unsigned p_prefix_ticks=1,p_hs_ticks=1;
+  bit p_start_byte;
   int unsigned p_addresses[$]; // input
   bit p_ten[$]; // input
   bit p_reads[$]; // input
@@ -414,6 +415,7 @@ class i2c_combined_transfer_cmd extends i2c_service_item;
     p_use_pec=src.p_use_pec;
     p_hs_master=src.p_hs_master;
     p_prefix_ticks=src.p_prefix_ticks; p_hs_ticks=src.p_hs_ticks;
+    p_start_byte=src.p_start_byte;
     p_ten=src.p_ten;
     p_reads=src.p_reads;
     p_lengths=src.p_lengths;
@@ -428,7 +430,7 @@ class i2c_combined_transfer_cmd extends i2c_service_item;
     i2c_combined_transfer_cmd other;
     if(!$cast(other,rhs) || other==null) return 0;
     if(p_use_pec!==other.p_use_pec || p_hs_master!==other.p_hs_master ||
-       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks) return 0;
+       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks || p_start_byte!==other.p_start_byte) return 0;
     if(p_addresses!==other.p_addresses) return 0;
     if(p_ten!==other.p_ten) return 0;
     if(p_reads!==other.p_reads) return 0;
@@ -451,7 +453,7 @@ class i2c_combined_transfer_cmd extends i2c_service_item;
       p_incoming,
       p_counts,
       p_completed,
-      p_status,p_use_pec,p_hs_master,p_prefix_ticks,p_hs_ticks);
+      p_status,p_use_pec,p_hs_master,p_prefix_ticks,p_hs_ticks,p_start_byte);
     status=p_status;
   endtask
 endclass
@@ -464,6 +466,7 @@ class i2c_reserved_cmd extends i2c_service_item;
   logic [7:0] p_command,p_payload[$];
   int p_hs_master=-1;
   int unsigned p_prefix_ticks=1,p_hs_ticks=1;
+  bit p_start_byte;
   int unsigned p_budget,p_acknowledged,p_status;
   logic [23:0] p_identification;
   `uvm_object_utils_begin(i2c_reserved_cmd)
@@ -474,6 +477,7 @@ class i2c_reserved_cmd extends i2c_service_item;
     `uvm_field_int(p_hs_master,UVM_DEFAULT)
     `uvm_field_int(p_prefix_ticks,UVM_DEFAULT)
     `uvm_field_int(p_hs_ticks,UVM_DEFAULT)
+    `uvm_field_int(p_start_byte,UVM_DEFAULT)
     `uvm_field_int(p_budget,UVM_DEFAULT)
     `uvm_field_int(p_acknowledged,UVM_DEFAULT)
     `uvm_field_int(p_status,UVM_DEFAULT)
@@ -486,10 +490,10 @@ class i2c_reserved_cmd extends i2c_service_item;
     p_acknowledged=0; p_identification='x;
     if(p_device_id)
       bus.read_device_id(p_target,p_budget,p_identification,p_status,
-                         p_hs_master,p_prefix_ticks,p_hs_ticks);
+                         p_hs_master,p_prefix_ticks,p_hs_ticks,p_start_byte);
     else
       bus.general_call(p_command,p_payload,p_budget,p_acknowledged,p_status,
-                       p_hs_master,p_prefix_ticks,p_hs_ticks);
+                       p_hs_master,p_prefix_ticks,p_hs_ticks,p_start_byte);
     status=p_status;
   endtask
 endclass
@@ -509,6 +513,7 @@ class i2c_retry_combined_cmd extends i2c_service_item;
   bit p_use_pec;
   int p_hs_master=-1;
   int unsigned p_prefix_ticks=1,p_hs_ticks=1;
+  bit p_start_byte;
   logic [7:0] p_incoming[$]; // output
   int unsigned p_counts[$]; // output
   int unsigned p_completed; // output
@@ -535,6 +540,7 @@ class i2c_retry_combined_cmd extends i2c_service_item;
     p_use_pec=src.p_use_pec;
     p_hs_master=src.p_hs_master;
     p_prefix_ticks=src.p_prefix_ticks; p_hs_ticks=src.p_hs_ticks;
+    p_start_byte=src.p_start_byte;
     p_incoming=src.p_incoming;
     p_counts=src.p_counts;
     p_completed=src.p_completed;
@@ -556,7 +562,7 @@ class i2c_retry_combined_cmd extends i2c_service_item;
     if(p_retry_address_nack!==other.p_retry_address_nack) return 0;
     if(p_allow_replay!==other.p_allow_replay || p_use_pec!==other.p_use_pec ||
        p_hs_master!==other.p_hs_master ||
-       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks) return 0;
+       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks || p_start_byte!==other.p_start_byte) return 0;
     if(p_incoming!==other.p_incoming) return 0;
     if(p_counts!==other.p_counts) return 0;
     if(p_completed!==other.p_completed) return 0;
@@ -582,7 +588,7 @@ class i2c_retry_combined_cmd extends i2c_service_item;
       p_results,
       p_segments,
       p_elapsed_ticks,
-      p_status,p_hs_master,p_prefix_ticks,p_hs_ticks,p_use_pec);
+      p_status,p_hs_master,p_prefix_ticks,p_hs_ticks,p_use_pec,p_start_byte);
     status=p_status;
   endtask
 endclass
@@ -740,6 +746,7 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
   int unsigned p_elapsed_ticks; // output
   int p_hs_master=-1;
   int unsigned p_prefix_ticks=1,p_hs_ticks=1;
+  bit p_start_byte;
   bit p_poll_high_speed=1;
   int unsigned p_status; // output
   function new(string name="i2c_pointer_transfer_cmd");
@@ -769,6 +776,7 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
     p_elapsed_ticks=src.p_elapsed_ticks;
     p_hs_master=src.p_hs_master;
     p_prefix_ticks=src.p_prefix_ticks; p_hs_ticks=src.p_hs_ticks;
+    p_start_byte=src.p_start_byte;
     p_poll_high_speed=src.p_poll_high_speed;
     p_status=src.p_status;
   endfunction
@@ -793,7 +801,7 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
     if(p_polls!==other.p_polls) return 0;
     if(p_completed!==other.p_completed) return 0;
     if(p_elapsed_ticks!==other.p_elapsed_ticks || p_hs_master!==other.p_hs_master ||
-       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks ||
+       p_prefix_ticks!==other.p_prefix_ticks || p_hs_ticks!==other.p_hs_ticks || p_start_byte!==other.p_start_byte ||
        p_poll_high_speed!==other.p_poll_high_speed) return 0;
     if(p_status!==other.p_status) return 0;
     return super.do_compare(rhs,comparer);
@@ -817,7 +825,7 @@ class i2c_pointer_transfer_cmd extends i2c_service_item;
       p_polls,
       p_completed,
       p_elapsed_ticks,
-      p_status,p_hs_master,p_prefix_ticks,p_hs_ticks,p_poll_high_speed);
+      p_status,p_hs_master,p_prefix_ticks,p_hs_ticks,p_poll_high_speed,p_start_byte);
     status=p_status;
   endtask
 endclass

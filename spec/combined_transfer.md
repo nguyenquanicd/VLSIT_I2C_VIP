@@ -75,3 +75,5 @@ See [Retain PEC through retries of combined I2C segment lists](retry_pec.md). Ru
 ## Reserved addresses
 
 See [General Call and Device ID](reserved_address_services.md) for controller helpers, target policies and passive decoding.
+
+See [START byte preamble](start_byte.md) for optional controller synchronization before a seven- or ten-bit chain.

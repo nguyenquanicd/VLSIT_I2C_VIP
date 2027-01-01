@@ -125,3 +125,7 @@ See [I2C storage with SMBus ARP and command routing](spec/arp_storage.md). Runti
 ## I2C reserved address services
 
 Added General Call software reset, address programming and hardware source policies, plus Device ID selection and repeated-START readback. Added controller/UVM commands and passive decoding for both. [Integration](spec/reserved_address_services.md). Runtime qualification deferred.
+
+## I2C START byte preamble
+
+Added a released ninth bit and repeated START before addressed transfers, optional High-speed handoff, responder recognition, passive framing, and controller/UVM options. [Integration](spec/start_byte.md). Runtime qualification deferred.
