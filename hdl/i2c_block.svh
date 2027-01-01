@@ -621,6 +621,50 @@ task automatic arp_directed(input bit [6:0] dest,input bit reset_device,
   for(int i=0;i<16;i++) uid[127-8*i-:8]=rx[i];
 endtask
 
+// Enumerators acknowledge an existing address and leave allocation to the ARP Controller.
+task automatic arp_enumerate(input time budget,
+    output bit [127:0] devices[bit [6:0]],output logic [127:0] stopped_uid,
+    output logic [6:0] stopped_address,output int unsigned status);
+  byte unsigned tx[$],rx[$];
+  bit seen[bit [127:0]];
+  bit [127:0] uid,confirmed;
+  bit [6:0] reported;
+  devices.delete();
+  stopped_uid='x; stopped_address='x; status=1;
+  if(!budget || $isunknown(budget)) return;
+  if(rst_n!==1) begin status=4; return; end
+  smb_deadline(SEND_BYTE,7'h61,8'h01,tx,1,budget,rx,status);
+  if(status) return;
+  forever begin
+    tx.delete();
+    smb_deadline(BLOCK_READ,7'h61,8'h03,tx,1,budget,rx,status);
+    if(status==2) begin status=0; return; end
+    if(status) return;
+    if(rx.size()!=17 || !rx[16][0]) begin status=1; return; end
+    for(int i=0;i<16;i++) uid[127-8*i-:8]=rx[i];
+    stopped_uid=uid;
+    if(rx[16]==8'hff) begin status=12; return; end
+    reported=rx[16][7:1]; stopped_address=reported;
+    if(seen.exists(uid)) begin status=9; return; end
+    if(!(reported inside {[7'h09:7'h77]}) || reported inside {7'h0c,7'h61}) begin
+      status=1;
+      return;
+    end
+    if(devices.exists(reported) || (leased.exists(reported) && leased[reported]!=uid) ||
+       arp_pending.exists(reported)) begin status=10; return; end
+
+    tx=rx;
+    smb_deadline(BLOCK_WRITE,7'h61,8'h04,tx,1,budget,rx,status);
+    if(status) return;
+    arp_directed(reported,0,budget,confirmed,status);
+    if(status) return;
+    if(confirmed!=uid) begin status=11; return; end
+    devices[reported]=uid;
+    seen[uid]=1;
+    stopped_uid='x; stopped_address='x;
+  end
+endtask
+
 
 // Enter and leave with SCL low. Do not drive a falling edge after losing
 // arbitration on the receiver's final NACK.

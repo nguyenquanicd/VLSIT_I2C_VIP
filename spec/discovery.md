@@ -17,6 +17,14 @@ Discovery keeps a fixed device at its reported address when Get UDID identifies 
 
 [SMBus 3.3.1, Table 11 device categories](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=55) · [ARP Controller address selection](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=61)
 
+## SMBus Enumerator
+
+Use `arp_enumerate(budget, devices, stopped_uid, stopped_address, status)` or `i2c_arp_enumerate_seq` for a controller that has permission to enumerate existing addresses. It sends Prepare to ARP, collects general Get UDID responses, sends Assign Address with each unchanged reported address, and confirms the identity through directed Get UDID. The acknowledgement lets the device leave general arbitration. The Enumerator leaves the controller's managed lease and pending assignment tables intact.
+
+The device map contains entries confirmed before completion or failure. Status 12 means the next device reported no valid address and needs the ARP Controller. The Enumerator stops at that device and returns its UDID. Status 9 reports a repeated UDID, 10 an address conflict or pending managed assignment, and 11 a directed readback mismatch. The stop fields retain the reported address and UDID when both are available. A general Get UDID NACK completes the pass. Use a single owner of ARP traffic and a per-transaction budget appropriate for the bus.
+
+[SMBus 3.3.1, Enumerator command permissions](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=54)
+
 ## Example
 
 ~~~systemverilog

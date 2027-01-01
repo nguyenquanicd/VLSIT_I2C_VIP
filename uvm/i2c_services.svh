@@ -354,6 +354,39 @@ class i2c_arp_inventory_cmd extends i2c_service_item;
 endclass
 typedef i2c_service_seq #(i2c_arp_inventory_cmd) i2c_arp_inventory_seq;
 
+class i2c_arp_enumerate_cmd extends i2c_service_item;
+  time p_budget=10ms;
+  bit [127:0] p_devices[bit [6:0]];
+  logic [127:0] p_stopped_uid;
+  logic [6:0] p_stopped_address;
+
+  `uvm_object_utils_begin(i2c_arp_enumerate_cmd)
+    `uvm_field_int(p_budget,UVM_DEFAULT)
+    `uvm_field_int(p_stopped_uid,UVM_DEFAULT)
+    `uvm_field_int(p_stopped_address,UVM_DEFAULT)
+  `uvm_object_utils_end
+  function new(string name="i2c_arp_enumerate_cmd");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    i2c_arp_enumerate_cmd src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
+    super.do_copy(rhs);
+    p_devices=src.p_devices;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    i2c_arp_enumerate_cmd other;
+    if(!$cast(other,rhs) || other==null || p_devices.num()!=other.p_devices.num()) return 0;
+    foreach(p_devices[i])
+      if(!other.p_devices.exists(i) || p_devices[i]!==other.p_devices[i]) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    bus.arp_enumerate(p_budget,p_devices,p_stopped_uid,p_stopped_address,status);
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_arp_enumerate_cmd) i2c_arp_enumerate_seq;
+
 // Keep a dependent series on one sequencer. Results are independent copies.
 class i2c_chain_seq extends uvm_sequence #(i2c_item);
   `uvm_object_utils(i2c_chain_seq)
