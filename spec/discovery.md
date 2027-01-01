@@ -9,6 +9,14 @@ Enable arp_enabled on each responder and supply a distinct udid. Wire the open-d
 
 See [SMBus 3.3.1](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf), section 6.6.3.
 
+## Fixed-address devices
+
+Set the UDID with capability bits 127:126 equal to zero, then call `configure_fixed_arp(address, discoverable)` before `serve()`. A discoverable fixed device participates in general ARP and acknowledges Assign Address at its existing address. An assignment requesting a different address is rejected. Set `discoverable=0` to enable directed Get UDID only. Fixed devices retain the address across resets. Devices using the existing assignable profile should set the UDID capability bits to their actual address type.
+
+Discovery keeps a fixed device at its reported address when Get UDID identifies it as fixed and returns a valid address. This acknowledgement does not consume a free-pool entry. For managed and inventory discovery, include each fixed device to be enumerated in `allowed` and keep occupied or conflicting addresses excluded. A known fixed UDID can reserve its address in the managed policy so a dynamic device discovered earlier cannot claim it. A fixed address that conflicts with a policy, lease or pending assignment returns status 10.
+
+[SMBus 3.3.1, Table 11 device categories](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=55) · [ARP Controller address selection](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=61)
+
 ## Example
 
 ~~~systemverilog

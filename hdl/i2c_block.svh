@@ -432,6 +432,8 @@ task automatic arp_discover(input bit [6:0] pool[$],input time budget,
   byte unsigned send_q[$],recv_q[$];
   bit [127:0] udid;
   bit used[bit [6:0]];
+  bit seen[bit [127:0]];
+  int next_slot;
   devices.delete();
   foreach(pool[i]) begin
     if(pool[i]<8 || pool[i]>=120 || pool[i] inside {8,12,7'h61} || used.exists(pool[i])) begin
@@ -442,17 +444,30 @@ task automatic arp_discover(input bit [6:0] pool[$],input time budget,
   end
   smb_deadline(SEND_BYTE,'h61,1,send_q,1,budget,recv_q,status);
   if(status) return;
-  foreach(pool[i]) begin
+  next_slot=0;
+  forever begin
+    bit [6:0] chosen;
     send_q.delete();
     smb_deadline(BLOCK_READ,'h61,3,send_q,1,budget,recv_q,status);
     if(status==2) begin status=0; return; end
     if(status) return;
-    if(recv_q.size()!=17) begin status=1; return; end
+    if(recv_q.size()!=17 || !recv_q[16][0]) begin status=1; return; end
     for(int j=0;j<16;j++) udid[127-8*j-:8]=recv_q[j];
-    send_q=recv_q; send_q[16]={pool[i],1'b1};
+    if(seen.exists(udid)) begin status=9; return; end
+    seen[udid]=1;
+    if(recv_q[16]!=8'hff && udid[127:126]==0) begin
+      chosen=recv_q[16][7:1];
+      if(!(chosen inside {[7'h09:7'h77]}) || chosen inside {7'h0c,7'h61} ||
+         devices.exists(chosen) || arp_pending.exists(chosen)) begin status=10; return; end
+    end else begin
+      while(next_slot<pool.size() && devices.exists(pool[next_slot])) next_slot++;
+      if(next_slot>=pool.size()) begin status=8; return; end
+      chosen=pool[next_slot++];
+    end
+    send_q=recv_q; send_q[16]={chosen,1'b1};
     smb_deadline(BLOCK_WRITE,'h61,4,send_q,1,budget,recv_q,status);
     if(status) return;
-    devices[pool[i]]=udid;
+    devices[chosen]=udid;
   end
 endtask
 
@@ -474,7 +489,6 @@ task automatic arp_allocate(input bit[6:0] candidates[$],input time budget,
     if(status==2) free_pool.push_back(a);
     else if(status) return;
   end
-  if(!free_pool.size()) begin status=8; return; end
   arp_discover(free_pool,budget,devices,status);
 endtask
 
@@ -537,12 +551,10 @@ task automatic inventory_pass(input bit [127:0] allowed,occupied,input time budg
     end
   end
   foreach(arp_pending[a]) available[a]=0;
-  if(!available && !reservations.num() && !(managed && arp_pending.num())) begin
-    status=8; return;
-  end
   smb_deadline(SEND_BYTE,'h61,1,tx,1,budget,rx,status);
   if(status) return;
   forever begin
+    bit fixed_target;
     tx.delete();
     smb_deadline(BLOCK_READ,'h61,3,tx,1,budget,rx,status);
     if(status==2) begin status=0; return; end
@@ -552,12 +564,25 @@ task automatic inventory_pass(input bit [127:0] allowed,occupied,input time budg
     if(seen.exists(uid)) begin status=9; return; end
     seen[uid]=1;
     reported=rx[16][7:1]; chosen=0;
+    fixed_target=rx[16]!=8'hff && uid[127:126]==0;
+    if(fixed_target &&
+       (!(reported inside {[7'h09:7'h77]}) || reported inside {7'h0c,7'h61} ||
+        !allowed[reported] || occupied[reported] || assigned.exists(reported) ||
+        (pinned.exists(uid) && pinned[uid]!=reported) ||
+        (reservations.exists(reported) && reservations[reported]!=uid) ||
+        (leased.exists(reported) && leased[reported]!=uid) ||
+        (arp_pending.exists(reported) && arp_pending[reported]!=uid))) begin
+      status=10;
+      return;
+    end
     // Retry an interrupted assignment at its original destination.
     foreach(arp_pending[a]) if(arp_pending[a]==uid) begin
       if(!managed || !allowed[a] || occupied[a] ||
+         (fixed_target && a!=reported) ||
          (pinned.exists(uid) && pinned[uid]!=a)) begin status=10; return; end
       chosen=a; break;
     end
+    if(!chosen && fixed_target) chosen=reported;
     if(!chosen && pinned.exists(uid)) chosen=pinned[uid];
     if(!chosen) foreach(leased[a])
       if(leased[a]==uid && available[a]) begin chosen=a; break; end

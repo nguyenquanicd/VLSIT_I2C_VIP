@@ -106,13 +106,29 @@ interface i2c_responder_if  (
   bit [127:0] udid;
   bit [7:0] arp_command;
   bit arp_persistent,arp_has_default,arp_random_id;
+  bit arp_fixed,arp_directed_only;
   bit [6:0] arp_default_addr;
+
+  function automatic bit configure_fixed_arp(input logic [6:0] fixed_address,input bit discoverable);
+    if(running || ten_bit || $isunknown(fixed_address) ||
+       !(fixed_address inside {[7'h09:7'h77]}) || fixed_address inside {7'h0c,7'h61} ||
+       udid[127:126]!=2'b00 || (smb_alias_enabled && fixed_address==smb_alias_address)) return 0;
+    address={3'b0,fixed_address};
+    arp_enabled=1;
+    arp_valid=1;
+    arp_resolved=0;
+    arp_fixed=1;
+    arp_directed_only=!discoverable;
+    return 1;
+  endfunction
+
   function automatic void reset_arp_state();
     arp_resolved=0; arp_query=0;
-    if(arp_has_default) begin
+    if(arp_fixed) arp_valid=1;
+    else if(arp_has_default) begin
       address=arp_default_addr; arp_valid=1;
     end else if(!arp_persistent) arp_valid=0;
-    if(arp_random_id) udid[31:0]=$urandom();
+    if(!arp_fixed && arp_random_id) udid[31:0]=$urandom();
   endfunction
   task automatic arp_transaction(input byte unsigned h,output bit repeated_start);
     packet q;
@@ -152,7 +168,8 @@ interface i2c_responder_if  (
            (!arp_valid || cmd[7:1]!=address[6:0] || cmd[7:1]<8))) begin
           acknowledge(0); return;
         end
-      if(cmd==3 && arp_resolved) begin acknowledge(0); return; end
+      if((cmd==3 && arp_resolved) ||
+         (arp_directed_only && cmd!=={address[6:0],1'b1})) begin acknowledge(0); return; end
       acknowledge(1);
       if(cmd==3 || (cmd>=16 && cmd[0])) begin
         arp_command=cmd; arp_query=1;
@@ -176,6 +193,7 @@ interface i2c_responder_if  (
           read_octet(field); v=field; bytes.push_back(v); q.data.push_back(v);
           match&=!$isunknown(field) && v[7:1]>=9 && v[7:1]<120 &&
                  !(v[7:1] inside {12,7'h61}) &&
+                 (!arp_fixed || v[7:1]==address[6:0]) &&
                  (!smb_alias_enabled || v[7:1]!=smb_alias_address);
           acknowledge(match);
           if(!match) return;
@@ -994,6 +1012,7 @@ interface i2c_responder_if  (
       end
       idle();
       smb_alert_pending=0;
+      if(arp_fixed) reset_arp_state();
       smb_arp_notify_sources='0; smb_arp_notify_count=0;
       storage_pointer=0; busy_until=0; general_resets=0; general_address_updates=0;
       smb_clock_low_timeouts=0; smb_target_stretch_timeouts=0;
