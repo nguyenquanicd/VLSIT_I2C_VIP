@@ -3,6 +3,10 @@ package i2c_ufm_pkg;
   timeunit 1ns; timeprecision 1ps;
 
   typedef enum {UFM_DONE,UFM_INVALID,UFM_BUSY,UFM_RESET} status_t;
+  typedef enum int {
+    UFM_LOW_TIME, UFM_HIGH_TIME, UFM_PERIOD, UFM_DATA_SETUP,
+    UFM_DATA_HOLD, UFM_START_HOLD, UFM_RESTART_SETUP, UFM_STOP_SETUP, UFM_BUS_FREE
+  } timing_fault_t;
   typedef struct packed {
     time low_time,high_time,data_hold,start_hold,start_setup,stop_setup,bus_free;
   } timing_t;
@@ -22,6 +26,7 @@ package i2c_ufm_pkg;
     logic [9:0] address;
     bit ten_bit,start_byte,after_start_byte,general_call,restarted,repeated_end;
     bit malformed,aborted,overflow,software_reset,address_programmed;
+    bit [8:0] timing_faults;
     logic ninth[$];
     logic [7:0] data[$];
   endclass
@@ -123,6 +128,7 @@ interface i2c_ufm_rx_if(input logic rst_n,uscl,usda);
 
   mailbox #(segment) observed=new(),received=new();
   bit target_enabled,target_ten,general_reset,general_program;
+  bit check_timing;
   bit [9:0] address=10'h20,reset_address=10'h20;
   bit strap_valid;
   bit [9:0] strap_address;
@@ -147,6 +153,16 @@ interface i2c_ufm_rx_if(input logic rst_n,uscl,usda);
   logic [7:0] shift;
   int unsigned bit_count,byte_count;
   bit pending_bit,preamble_seen;
+  bit saw_stop,saw_fall,saw_data_rise;
+  realtime last_stop_at,fall_at,rise_at,data_change_at,prior_data_rise_at,data_setup_at_rise;
+
+  function automatic void record_timing(input timing_fault_t fault,
+                                        input realtime observed,minimum);
+    if(check_timing && observed<minimum) begin
+      frame.timing_faults[fault]=1;
+      frame.malformed=1;
+    end
+  endfunction
 
   function automatic void commit_bit();
     if($isunknown(sampled_data)) frame.malformed=1;
@@ -207,29 +223,62 @@ interface i2c_ufm_rx_if(input logic rst_n,uscl,usda);
   endfunction
 
   always @(rst_n or uscl or usda) begin
+    bit data_changed,fell,rose;
+    data_changed=((last_data===1 && usda===0) || (last_data===0 && usda===1));
+    fell=last_clock===1 && uscl===0;
+    rose=last_clock===0 && uscl===1;
     if(rst_n!==1) begin
       publish_segment(0,1);
       address=reset_address; software_resets=0; address_programs=0;
       pending_bit=0; preamble_seen=0;
-    end else if(uscl===1 && last_clock===1 &&
-                ((last_data===1 && usda===0) || (last_data===0 && usda===1))) begin
+      saw_stop=0; saw_fall=0; saw_data_rise=0;
+      data_change_at=$realtime;
+    end else if(uscl===1 && last_clock===1 && data_changed) begin
       bit restarted;
+      bit restart_too_soon;
       restarted=frame!=null;
+      restart_too_soon=restarted && (!pending_bit || $realtime-rise_at<50ns);
+      if(restarted && usda===1) begin
+        if(!pending_bit) record_timing(UFM_STOP_SETUP,0,50ns);
+        else record_timing(UFM_STOP_SETUP,$realtime-rise_at,50ns);
+      end
       pending_bit=0;
       publish_segment(usda===0);
       if(usda===0) begin
         frame=new(); frame.started=$realtime;
         frame.restarted=restarted; frame.after_start_byte=preamble_seen;
         byte_count=0; bit_count=0; shift=0;
-      end else preamble_seen=0;
+        if(restart_too_soon) record_timing(UFM_RESTART_SETUP,0,50ns);
+        if(!restarted && saw_stop) record_timing(UFM_BUS_FREE,$realtime-last_stop_at,80ns);
+        saw_fall=0; saw_data_rise=0;
+      end else begin
+        preamble_seen=0;
+        saw_stop=1; last_stop_at=$realtime;
+      end
     end else if(frame!=null) begin
       if($isunknown({uscl,usda})) frame.malformed=1;
-      if(last_clock===0 && uscl===1) begin sampled_data=usda; pending_bit=1; end
-      if(last_clock===1 && uscl===0 && pending_bit) begin
-        commit_bit();
-        pending_bit=0;
+      if(rose) begin
+        if(saw_fall) record_timing(UFM_LOW_TIME,$realtime-fall_at,50ns);
+        rise_at=$realtime;
+        data_setup_at_rise=data_changed?0:$realtime-data_change_at;
+        sampled_data=usda; pending_bit=1;
       end
+      if(fell) begin
+        if(!saw_fall) record_timing(UFM_START_HOLD,$realtime-frame.started,50ns);
+        if(pending_bit) begin
+          record_timing(UFM_HIGH_TIME,$realtime-rise_at,50ns);
+          record_timing(UFM_DATA_SETUP,data_setup_at_rise,30ns);
+          if(saw_data_rise) record_timing(UFM_PERIOD,rise_at-prior_data_rise_at,200ns);
+          prior_data_rise_at=rise_at; saw_data_rise=1;
+          commit_bit();
+          pending_bit=0;
+        end
+        fall_at=$realtime; saw_fall=1;
+      end
+      if(data_changed && uscl===0 && saw_fall)
+        record_timing(UFM_DATA_HOLD,$realtime-fall_at,10ns);
     end
+    if(data_changed) data_change_at=$realtime;
     last_clock=uscl; last_data=usda;
   end
 endinterface
