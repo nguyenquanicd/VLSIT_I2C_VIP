@@ -17,7 +17,7 @@ s.start(agent.sequencer);
 
 | Sequence | Inputs | In/out | Outputs |
 |---|---|---|---|
-| i2c_clear_bus_seq | — | — | p_released |
+| [i2c_clear_bus_seq](bounded_bus_clear.md) | p_budget | — | p_released, p_pulses, status |
 | i2c_smbus_seq | p_op, p_target, p_cmd, p_outgoing, p_use_pec | — | p_incoming, p_status |
 | i2c_smb_deadline_seq | p_op, p_target, p_cmd, p_payload, p_pec, p_budget | — | p_result, p_status |
 | i2c_named_command_seq | p_key, p_addr, p_payload, p_budget | — | p_result, p_status |

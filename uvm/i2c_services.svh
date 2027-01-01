@@ -25,6 +25,7 @@ endclass
 
 class i2c_clear_bus_cmd extends i2c_service_item;
   `uvm_object_utils(i2c_clear_bus_cmd)
+  int unsigned p_budget, p_pulses;
   bit p_released; // output
   function new(string name="i2c_clear_bus_cmd");
     super.new(name);
@@ -33,17 +34,23 @@ class i2c_clear_bus_cmd extends i2c_service_item;
     i2c_clear_bus_cmd src;
     if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected service item")
     super.do_copy(rhs);
+    p_budget=src.p_budget;
+    p_pulses=src.p_pulses;
     p_released=src.p_released;
   endfunction
   virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
     i2c_clear_bus_cmd other;
     if(!$cast(other,rhs) || other==null) return 0;
-    if(p_released!==other.p_released) return 0;
+    if(p_budget!==other.p_budget || p_pulses!==other.p_pulses || p_released!==other.p_released) return 0;
     return super.do_compare(rhs,comparer);
   endfunction
   virtual task execute(virtual i2c_if bus);
-    bus.clear_bus(p_released);
-    if(!p_released) status=2;
+    if(p_budget!==0) bus.clear_bus_bounded(p_budget,p_released,p_pulses,status);
+    else begin
+      p_pulses=0;
+      bus.clear_bus(p_released);
+      status=p_released?0:2;
+    end
   endtask
 endclass
 typedef i2c_service_seq #(i2c_clear_bus_cmd) i2c_clear_bus_seq;

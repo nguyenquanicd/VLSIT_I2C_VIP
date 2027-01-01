@@ -133,3 +133,7 @@ Added a released ninth bit and repeated START before addressed transfers, option
 ## I2C Ultra Fast-mode
 
 Added a push-pull UFm write-chain controller, input-only target and passive monitor, timing configuration, START byte, General Call, and UVM interfaces. [Integration](spec/ultra_fast_mode.md). Runtime qualification deferred.
+
+## Bounded I2C bus clear
+
+Expose pulse counts, protocol status and a reference-clock deadline for explicit bus recovery. See [bounded bus clear](spec/bounded_bus_clear.md).

@@ -63,6 +63,79 @@ task automatic clear_bus(output bit released);
   scl_low=1; tick(); sda_low=1; tick(); scl_low=0; wait_high();
   sda_low=0; tick(); released=sda===1;
 endtask
+
+
+// Explicit recovery for a quiesced bus. Count pulses separately from STOP.
+task automatic clear_bus_bounded(input int unsigned budget,
+    output bit released, output int unsigned pulses, status);
+  bit clock_wait, finished;
+  released=0;
+  pulses=0;
+  status=1;
+  if (!budget || !phase_ticks || $isunknown({budget,phase_ticks})) return;
+
+  scl_low=0;
+  sda_low=0;
+  if (rst_n!==1'b1) begin status=6; return; end
+
+  // Outputs belong to this call until one terminal condition wins.
+  fork begin
+    fork
+      begin
+        clock_wait=1;
+        wait_high();
+        clock_wait=0;
+        if (sda===1) status=0;
+        else begin
+          while (pulses<9 && sda===0) begin
+            scl_low=1;
+            tick();
+            clock_wait=1;
+            scl_low=0;
+            wait_high();
+            clock_wait=0;
+            pulses++;
+          end
+          if (sda!==1) status=sda===0?2:5;
+          else begin
+            // Pull SDA down during SCL low, then release to make STOP.
+            scl_low=1;
+            tick();
+            sda_low=1;
+            tick();
+            clock_wait=1;
+            scl_low=0;
+            wait_high();
+            clock_wait=0;
+            sda_low=0;
+            tick();
+            if ($isunknown({scl,sda})) status=5;
+            else if (!scl) status=7;
+            else status=sda?0:2;
+          end
+        end
+        finished=1;
+      end
+      begin
+        repeat (budget) @(posedge clk);
+      end
+      begin
+        wait (rst_n!==1'b1);
+      end
+    join_any
+    disable fork;
+  end join
+  if (rst_n!==1'b1) status=6;
+  else if (!finished) begin
+    if (clock_wait && $isunknown(scl)) status=5;
+    else if (clock_wait && scl===0) status=7;
+    else status=4;
+  end
+  scl_low=0;
+  sda_low=0;
+  released=status==0;
+endtask
+
 task automatic hs_prefix(input bit [2:0] master_id,output int unsigned status);
   sda_low=0; scl_low=0; wait_high();
   if(sda!==1) begin status=3; return; end

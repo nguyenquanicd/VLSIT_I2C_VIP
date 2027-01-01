@@ -23,7 +23,7 @@ The example writes a pointer and requests four bytes. The first attempt needs tw
 
 * A new attempt always starts at the first address. An empty backoff queue disables retries. Address NACK polling requires retry_address_nack. Data NACK is terminal. Unknown line samples in the combined transmit and ACK phases report status 5 and do not count as arbitration loss.
 * The default allow_replay value of zero stops retries after the first full address acknowledgement, even for an empty write or the selection prefix of a ten-bit read. The example therefore cannot replay the pointer write after losing arbitration on the read. Set allow_replay only when repeating the entire chain is safe. Earlier target side effects persist. Queue sufficient responder policies for all attempts.
-* The positive budget counts rising reference edges across bus acquisition, backoff, stretching and transfers. Set the UVM watchdog above this budget. Reset, timeout, invalid arguments and line errors end the service. No automatic bus clear is attempted on a bus another controller may own.
+* The positive budget counts rising reference edges across bus acquisition, backoff, stretching and transfers. Set the UVM watchdog above this budget. Reset, timeout, invalid arguments and line errors end the service. Request [bounded bus clear](bounded_bus_clear.md) explicitly after quiescing other controllers.
 
 ## Results
 
