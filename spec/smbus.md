@@ -74,6 +74,6 @@ See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). 
 
 See [I2C storage with SMBus ARP and command routing](arp_storage.md). Runtime qualification remains NOT_RUN.
 
-## Clock-low timeout
+## Clock-low timeout and clock extension
 
-See [SMBus target clock-low timeout](smbus_clock_timeout.md) for recovery from a continuous low interval on the resolved bus. Use the [cumulative target stretch limit](smbus_stretch_limit.md) to bound target-driven holds across a complete message.
+See [SMBus target clock-low timeout](smbus_clock_timeout.md) for recovery from a continuous low interval on the resolved bus. Use the [cumulative target stretch limit](smbus_stretch_limit.md) to bound target-driven holds across a complete message. See [controller clock extension](smbus_controller_stretch.md) to schedule controller holds and apply a per-byte budget.

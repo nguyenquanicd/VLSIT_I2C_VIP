@@ -5,10 +5,17 @@ typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WOR
               READ_BYTE,READ_WORD,PROCESS_CALL,BLOCK_WRITE,BLOCK_READ,
               BLOCK_PROCESS_CALL,HOST_NOTIFY,ALERT_RESPONSE,
               WRITE_32,READ_32,WRITE_64,READ_64} smb_op_t;
+
+  class smb_clock_plan;
+    time extra_low[$];
+    time limit;
+    time used=0;
+  endclass
 endpackage
 
 interface i2c_if(input logic clk, rst_n);
   timeunit 1ns; timeprecision 1ps;
+  import i2c_service_types::smb_clock_plan;
   // Only the active agent calls idle and transfer. Wire inputs to external pins.
   logic scl_low;
   logic sda_low;
@@ -21,8 +28,29 @@ interface i2c_if(input logic clk, rst_n);
   task automatic wait_high();
     do tick(); while(scl!==1);
   endtask
-  task automatic cycle_bit(input bit v,output logic q);
-    sda_low=!v; tick(); scl_low=0; wait_high(); q=sda; scl_low=1; tick();
+  time smb_controller_extra_low[$];
+  time smb_controller_stretch_limit=0;
+  longint unsigned smb_controller_limited_phases=0;
+
+  task automatic release_scl(input smb_clock_plan plan=null);
+    time extension,remaining;
+    if(plan!=null && plan.extra_low.size()) begin
+      extension=plan.extra_low.pop_front();
+      if(plan.limit) begin
+        remaining=plan.limit-plan.used;
+        if(extension>remaining) begin
+          extension=remaining;
+          smb_controller_limited_phases++;
+        end
+        plan.used+=extension;
+      end
+      if(extension) #(extension);
+    end
+    scl_low=0;
+  endtask
+
+  task automatic cycle_bit(input bit v,output logic q,input smb_clock_plan plan=null);
+    sda_low=!v; tick(); release_scl(plan); wait_high(); q=sda; scl_low=1; tick();
   endtask
   task automatic send_byte(input bit [7:0] v,output logic ack);
     logic tmp;

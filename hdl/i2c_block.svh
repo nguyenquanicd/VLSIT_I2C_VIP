@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-task automatic put_checked(input bit [7:0] value,output int unsigned err,input bit strict_lines=0);
+task automatic put_checked(input bit [7:0] value,output int unsigned err,
+    input bit strict_lines=0,input smb_clock_plan plan=null);
   logic q;
   err=0;
   for(int i=7;i>=0;i--) begin
-    sda_low=!value[i]; tick(); scl_low=0; wait_high();
+    sda_low=!value[i]; tick(); release_scl(plan); wait_high();
     if(strict_lines && ($isunknown(sda) || (!value[i] && sda!==0))) begin err=5; return; end
     if(value[i] && sda!==1) begin err=3; return; end
     scl_low=1; tick();
   end
-  cycle_bit(1,q);
+  cycle_bit(1,q,plan);
+  if(plan!=null) plan.used=0;
   if(strict_lines && $isunknown(q)) err=5;
   else if(q!==0) err=2;
 endtask
@@ -180,6 +182,7 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
   bit [6:0] addr;
   logic ack;
   bit dynamic_count,read_only;
+  smb_clock_plan plan;
   int n;
   status=0; incoming.delete(); addr=target; crc=0; n=0; dynamic_count=0;
   read_only=op inside {RECEIVE_BYTE,QUICK_READ,ALERT_RESPONSE};
@@ -206,39 +209,46 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
     BLOCK_READ,BLOCK_PROCESS_CALL:dynamic_count=1;
     default:n=0;
   endcase
+  if(smb_controller_extra_low.size()) begin
+    plan=new();
+    plan.extra_low=smb_controller_extra_low;
+    plan.limit=smb_controller_stretch_limit;
+  end
   sda_low=0; scl_low=0; wait_high();
   if(sda!==1) begin status=3; return; end
   sda_low=1; tick(); scl_low=1;
   if(!read_only) begin
     prefix.push_front({addr,1'b0});
     foreach(prefix[i]) begin
-      put_checked(prefix[i],status); if(status) break;
+      put_checked(prefix[i],status,0,plan); if(status) break;
       crc=crc8_step(crc,prefix[i]);
     end
     if(!status && (n || dynamic_count)) begin
-      sda_low=0; tick(); scl_low=0; wait_high();
+      sda_low=0; tick(); release_scl(plan); wait_high();
       if(sda!==1) status=3;
       else begin sda_low=1; tick(); scl_low=1; end
-    end else if(!status && use_pec) put_checked(crc,status);
+    end else if(!status && use_pec) put_checked(crc,status,0,plan);
   end
   if(!status && (read_only || n || dynamic_count)) begin
-    put_checked({addr,1'b1},status); crc=crc8_step(crc,{addr,1'b1});
+    put_checked({addr,1'b1},status,0,plan); crc=crc8_step(crc,{addr,1'b1});
     if(dynamic_count && !status) begin
-      for(int j=7;j>=0;j--) cycle_bit(1,v[j]);
+      for(int j=7;j>=0;j--) cycle_bit(1,v[j],plan);
       n=v; crc=crc8_step(crc,v);
       if(n>smb_max_block || (op==BLOCK_PROCESS_CALL &&
          (outgoing.size()+n>255 || outgoing.size()+n>smb_max_block))) status=1;
       // A zero count can be the last byte or can precede PEC.
-      cycle_bit(status!=0 || (!n && !use_pec),ack);
+      cycle_bit(status!=0 || (!n && !use_pec),ack,plan);
+      if(plan!=null) plan.used=0;
     end
     for(int i=0;i<n+int'(use_pec) && !status;i++) begin
-      for(int j=7;j>=0;j--) cycle_bit(1,v[j]);
-      cycle_bit(i+1==n+int'(use_pec),ack);
+      for(int j=7;j>=0;j--) cycle_bit(1,v[j],plan);
+      cycle_bit(i+1==n+int'(use_pec),ack,plan);
+      if(plan!=null) plan.used=0;
       if(i<n) begin incoming.push_back(v); crc=crc8_step(crc,v); end
       else if(v!=crc) status=5;
     end
   end
-  if(status!=3) begin sda_low=1; tick(); scl_low=0; wait_high(); end
+  if(status!=3) begin sda_low=1; tick(); release_scl(plan); wait_high(); end
   sda_low=0; scl_low=0; tick();
 endtask
 
