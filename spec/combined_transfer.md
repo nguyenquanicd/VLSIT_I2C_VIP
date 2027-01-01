@@ -71,3 +71,7 @@ See [Retry mixed I2C transfers with a fresh High-speed master code](hs_retry.md)
 ## Combined retry with PEC
 
 See [Retain PEC through retries of combined I2C segment lists](retry_pec.md). Runtime qualification remains NOT_RUN.
+
+## Reserved addresses
+
+See [General Call and Device ID](reserved_address_services.md) for controller helpers, target policies and passive decoding.

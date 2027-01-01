@@ -458,6 +458,43 @@ endclass
 typedef i2c_service_seq #(i2c_combined_transfer_cmd) i2c_combined_transfer_seq;
 
 
+class i2c_reserved_cmd extends i2c_service_item;
+  bit p_device_id;
+  bit [6:0] p_target;
+  logic [7:0] p_command,p_payload[$];
+  int p_hs_master=-1;
+  int unsigned p_prefix_ticks=1,p_hs_ticks=1;
+  int unsigned p_budget,p_acknowledged,p_status;
+  logic [23:0] p_identification;
+  `uvm_object_utils_begin(i2c_reserved_cmd)
+    `uvm_field_int(p_device_id,UVM_DEFAULT)
+    `uvm_field_int(p_target,UVM_DEFAULT)
+    `uvm_field_int(p_command,UVM_DEFAULT)
+    `uvm_field_queue_int(p_payload,UVM_DEFAULT)
+    `uvm_field_int(p_hs_master,UVM_DEFAULT)
+    `uvm_field_int(p_prefix_ticks,UVM_DEFAULT)
+    `uvm_field_int(p_hs_ticks,UVM_DEFAULT)
+    `uvm_field_int(p_budget,UVM_DEFAULT)
+    `uvm_field_int(p_acknowledged,UVM_DEFAULT)
+    `uvm_field_int(p_status,UVM_DEFAULT)
+    `uvm_field_int(p_identification,UVM_DEFAULT)
+  `uvm_object_utils_end
+  function new(string name="i2c_reserved_cmd");
+    super.new(name);
+  endfunction
+  virtual task execute(virtual i2c_if bus);
+    p_acknowledged=0; p_identification='x;
+    if(p_device_id)
+      bus.read_device_id(p_target,p_budget,p_identification,p_status,
+                         p_hs_master,p_prefix_ticks,p_hs_ticks);
+    else
+      bus.general_call(p_command,p_payload,p_budget,p_acknowledged,p_status,
+                       p_hs_master,p_prefix_ticks,p_hs_ticks);
+    status=p_status;
+  endtask
+endclass
+typedef i2c_service_seq #(i2c_reserved_cmd) i2c_reserved_seq;
+
 class i2c_retry_combined_cmd extends i2c_service_item;
   `uvm_object_utils(i2c_retry_combined_cmd)
   int unsigned p_addresses[$]; // input

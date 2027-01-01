@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package i2c_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
+  typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ} reserved_kind_t;
   class packet;
+    reserved_kind_t reserved_kind;
     longint unsigned ticket;
     int unsigned epoch;
     bit needs_reply;
@@ -538,16 +540,172 @@ interface i2c_responder_if  (
     notify_request(q);
   endtask
 
+  bit general_reset_enable,general_program_enable;
+  bit general_hw_address_valid;
+  bit [6:0] general_hw_address;
+  int unsigned general_hw_limits[bit [6:0]];
+  int unsigned general_resets,general_address_updates;
+  bit device_id_enabled;
+  logic [23:0] device_id_value;
+
+  function automatic bit configure_general_call(input bit reset_enable,program_enable,
+      input int hw_address=-1);
+    if(running || $isunknown(hw_address) ||
+       (hw_address!=-1 && !(hw_address inside {[8:119]}))) return 0;
+    general_reset_enable=reset_enable; general_program_enable=program_enable;
+    general_hw_address_valid=hw_address!=-1;
+    general_hw_address=hw_address[6:0];
+    return 1;
+  endfunction
+
+  function automatic bit allow_hardware_general_call(input bit [6:0] controller_address,
+      input int unsigned max_payload=0);
+    if(running || !(controller_address inside {[8:119]}) || $isunknown(max_payload)) return 0;
+    general_hw_limits[controller_address]=max_payload;
+    return 1;
+  endfunction
+
+  function automatic bit configure_device_id(input logic [11:0] manufacturer,
+      input logic [8:0] part,input logic [2:0] revision);
+    if(running || ten_bit || $isunknown({manufacturer,part,revision})) return 0;
+    device_id_value={manufacturer,part,revision};
+    device_id_enabled=1;
+    return 1;
+  endfunction
+
+  function automatic void apply_general_call(input logic [7:0] command);
+    if(command==8'h06) begin
+      selected10=0; smb_alert_pending=0;
+      storage_pointer=0; busy_until=0; arp_query=0;
+      general_resets++;
+    end
+    if(general_hw_address_valid) begin
+      address={3'b0,general_hw_address};
+      if(arp_enabled) begin arp_valid=1; arp_resolved=0; end
+      general_address_updates++;
+    end
+  endfunction
+
+  task automatic general_call_segment(output bit again);
+    packet q;
+    bit accepted,hardware;
+    int unsigned limit;
+    logic [7:0] field;
+    q=new(); q.reserved_kind=GENERAL_CALL; q.write=1;
+    again=0;
+    acknowledge(1);
+    fork begin
+      fork
+        begin
+          read_octet(field);
+          q.meta=field; q.data.push_back(field); q.count++;
+          hardware=field[0]===1 && !$isunknown(field);
+          if(hardware) accepted=general_hw_limits.exists(field[7:1]);
+          else accepted=(field===8'h06 && general_reset_enable) ||
+                        (field===8'h04 && general_program_enable);
+          q.side.push_back(accepted?0:1);
+          if(!accepted) q.code[1]=1;
+          acknowledge(accepted);
+          if(accepted && !hardware) apply_general_call(field);
+          if(accepted && hardware) begin
+            limit=general_hw_limits[field[7:1]];
+            forever begin
+              read_octet(field);
+              accepted=!$isunknown(field) && (!limit || q.count<=limit);
+              q.data.push_back(field); q.count++; q.side.push_back(accepted?0:1);
+              if(!accepted) q.code[1]=1;
+              acknowledge(accepted);
+              if(!accepted) break;
+            end
+          end
+          wait(1'b0);
+        end
+        forever begin
+          @(sda);
+          if(scl===1 && !$isunknown(sda)) begin again=sda===0; break; end
+        end
+      join_any
+      disable fork;
+    end join
+    sda_low=0;
+    if(!q.count) q.code[2]=1;
+    notify_request(q);
+  endtask
+
+  task automatic device_id_segment(input bit rd,selected,output bit again,selected_next);
+    packet q;
+    logic [7:0] field;
+    q=new(); q.address=address; q.write=!rd;
+    q.reserved_kind=rd?DEVICE_ID_READ:DEVICE_ID_SELECT;
+    again=0; selected_next=0;
+    if(rd && !selected) begin acknowledge(0); return; end
+    acknowledge(1);
+    fork begin
+      fork
+        begin
+          if(!rd) begin
+            read_octet(field);
+            selected_next=field[7:1]===address[6:0] && !$isunknown(field[7:1]);
+            if(!selected_next) q.code[1]=1;
+            q.data.push_back(field); q.count=1; q.side.push_back(selected_next?0:1);
+            acknowledge(selected_next);
+            read_octet(field);
+            selected_next=0; q.code[2]=1;
+            acknowledge(0);
+          end else begin
+            int index;
+            index=2;
+            forever begin
+              field=device_id_value[8*index+:8];
+              for(int i=7;i>=0;i--) begin
+                sda_low=!field[i]; @(posedge scl); @(negedge scl);
+              end
+              sda_low=0; @(posedge scl);
+              q.data.push_back(field); q.side.push_back({31'b0,sda}); q.count++;
+              if(sda!==0) break;
+              @(negedge scl); index=index?index-1:2;
+            end
+          end
+          wait(1'b0);
+        end
+        forever begin
+          @(sda);
+          if(scl===1 && !$isunknown(sda)) begin again=sda===0; break; end
+        end
+      join_any
+      disable fork;
+    end join
+    sda_low=0; selected_next=selected_next && again;
+    if(!q.count) q.code[2]=1;
+    notify_request(q);
+  endtask
+
   task automatic respond();
     packet q,r;
     smb_context prior;
+    bit device_selected;
     do @(negedge sda); while(scl!==1);
     forever begin
       logic [7:0] address_byte,v;
-      bit matched,rd,again;
+      bit matched,rd,again,selected_id;
       q=new(); again=0;
       read_octet(address_byte);
       rd=address_byte[0];
+      selected_id=device_selected; device_selected=0;
+      if(address_byte===8'h00 && (general_reset_enable || general_program_enable ||
+                                  general_hw_limits.num())) begin
+        prior=null; selected10=0;
+        general_call_segment(again);
+        if(again) continue;
+        return;
+      end
+      if(device_id_enabled && !ten_bit && (!arp_enabled || arp_valid) &&
+         address_byte inside {8'hf8,8'hf9}) begin
+        prior=null; selected10=0;
+        device_id_segment(rd,selected_id,again,device_selected);
+        if(again) continue;
+        return;
+      end
       if(ten_bit && address_byte!=={5'b11110,address[9:8],1'b1}) selected10=0;
       if(arp_enabled && address_byte[7:1]==7'h61) begin
         prior=null;
@@ -664,6 +822,10 @@ interface i2c_responder_if  (
         ((!arp_enabled || arp_valid) && address[6:0]==smb_alias_address) ||
         (arp_enabled && arp_has_default && arp_default_addr==smb_alias_address)))
       $fatal(1,"SMBus alias conflicts with responder configuration");
+    if(general_hw_address_valid && (ten_bit ||
+       (smb_alias_enabled && smb_alias_address==general_hw_address)))
+      $fatal(1,"I2C General Call hardware address conflicts with configuration");
+    if(device_id_enabled && ten_bit) $fatal(1,"I2C Device ID requires seven-bit addressing");
     running=1;
     idle();
     forever begin
@@ -675,7 +837,7 @@ interface i2c_responder_if  (
       disable fork;
       idle();
       smb_alert_pending=0;
-      storage_pointer=0; busy_until=0;
+      storage_pointer=0; busy_until=0; general_resets=0; general_address_updates=0;
       reset_epoch++;
       issued.delete(); answers.delete();
       if(flush_on_reset) discard_queued();

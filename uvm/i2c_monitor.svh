@@ -14,9 +14,31 @@ class i2c_transfer extends uvm_sequence_item;
   bit repeated_end;
   bit ten_bit;
   bit hs_code,hs_mode;
+  bit general_call,device_id_selected;
+  bit [6:0] device_id_target;
   bit [2:0] hs_master;
   int unsigned segment;
   string reason;
+  function bit get_general_call(output logic [7:0] command,output bit hardware,
+      output logic [7:0] payload[$]);
+    command='x; hardware=0; payload.delete();
+    if(!general_call || aborted_by_reset || malformed || header_ack!==1 ||
+       !words.size() || ninth.size()!=words.size() || $isunknown(words[0][7:0])) return 0;
+    command=words[0][7:0]; hardware=command[0];
+    for(int i=1;i<words.size();i++) payload.push_back(words[i][7:0]);
+    return 1;
+  endfunction
+  function bit get_device_id(output logic [23:0] identification);
+    identification='x;
+    if(!device_id_selected || !read_en || aborted_by_reset || malformed ||
+       header_ack!==1 || words.size()<3 || ninth.size()!=words.size()) return 0;
+    foreach(words[i]) begin
+      if(ninth[i]!==((i==words.size()-1)?1'b1:1'b0) ||
+         $isunknown(words[i][7:0]) || words[i][7:0]!==words[i%3][7:0]) return 0;
+    end
+    identification={words[0][7:0],words[1][7:0],words[2][7:0]};
+    return 1;
+  endfunction
   `uvm_object_utils(i2c_transfer)
   virtual function void do_copy(uvm_object rhs);
     i2c_transfer source;
@@ -40,6 +62,8 @@ class i2c_transfer extends uvm_sequence_item;
     repeated_end=source.repeated_end;
     ten_bit=source.ten_bit;
     hs_code=source.hs_code; hs_mode=source.hs_mode; hs_master=source.hs_master;
+    general_call=source.general_call;
+    device_id_selected=source.device_id_selected; device_id_target=source.device_id_target;
     segment=source.segment;
     reason=source.reason;
   endfunction
@@ -56,7 +80,8 @@ class i2c_transfer extends uvm_sequence_item;
     if(repeated_end!==other.repeated_end) return 0;
     if(ten_bit!==other.ten_bit || hs_code!=other.hs_code || hs_mode!=other.hs_mode ||
        hs_master!=other.hs_master) return 0;
-    if(segment!==other.segment) return 0;
+    if(general_call!=other.general_call || device_id_selected!=other.device_id_selected ||
+       device_id_target!=other.device_id_target || segment!==other.segment) return 0;
     return 1;
   endfunction
   virtual function string convert2string();
@@ -76,6 +101,8 @@ class i2c_transfer extends uvm_sequence_item;
     text={text,$sformatf(" repeated_end=%0h",repeated_end)};
     text={text,$sformatf(" ten_bit=%0h",ten_bit)};
     text={text,$sformatf(" segment=%0h",segment)};
+    if(general_call) text={text," General Call"};
+    if(device_id_selected) text={text,$sformatf(" Device ID target=%02h",device_id_target)};
     text={text," ",reason};
     return text;
   endfunction
@@ -99,6 +126,9 @@ class i2c_transfer extends uvm_sequence_item;
     recorder.record_field("hs_mode",hs_mode,1,UVM_BIN);
     recorder.record_field("hs_master",hs_master,3,UVM_DEC);
     recorder.record_field("segment",segment,$bits(segment),UVM_HEX);
+    recorder.record_field("general_call",general_call,1,UVM_BIN);
+    recorder.record_field("device_id_selected",device_id_selected,1,UVM_BIN);
+    recorder.record_field("device_id_target",device_id_target,7,UVM_HEX);
     recorder.record_string("reason",reason);
   endfunction
   function new(string name="i2c_transfer");
@@ -269,7 +299,8 @@ class i2c_monitor extends uvm_monitor;
     item.finished=$time; outstanding=active_items.size();
     if(item.aborted_by_reset) item.reason="reset";
     else if(item.malformed && !item.reason.len()) item.reason="framing";
-    if(cfg.en_monitor_ap && !item.hs_code && !item.hs_mode) decode_smb(item);
+    if(cfg.en_monitor_ap && !item.hs_code && !item.hs_mode &&
+       !(item.header inside {8'h00,8'hf8,8'hf9})) decode_smb(item);
     internal_ap.write(item);
     post_observe(item);
     if(cfg.trace_en) `uvm_info("OBSERVED",item.convert2string(),UVM_MEDIUM)
@@ -322,10 +353,12 @@ class i2c_monitor extends uvm_monitor;
   logic last_scl,last_sda;
   logic [7:0] shift;
   logic [9:0] prior_address;
-  bit prior_ten,hs_active;
+  bit prior_ten,hs_active,prior_device_id;
+  bit [6:0] prior_device_target;
   bit [2:0] active_master;
   function void flush_decoder();
     pending_smb=null; hs_active=0; active_master=0;
+    prior_device_id=0; prior_device_target=0;
     frame=null; last_scl=1; last_sda=1; prior_ten=0; segment=0;
   endfunction
 
@@ -350,11 +383,19 @@ class i2c_monitor extends uvm_monitor;
           hs_active=start_seen && !frame.malformed;
           if(hs_active) active_master=frame.hs_master;
         end
+        prior_device_id=start_seen && !frame.malformed && frame.header===8'hf8 &&
+                        frame.header_ack===1 && frame.words.size()==1 &&
+                        frame.ninth.size()==1 && frame.ninth[0]===0 &&
+                        !$isunknown(frame.words[0][7:1]);
+        if(prior_device_id) begin
+          prior_device_target=frame.words[0][7:1];
+          frame.device_id_selected=1; frame.device_id_target=prior_device_target;
+        end
         prior_address=frame.address;
         prior_ten=frame.ten_bit && frame.header_ack && !frame.malformed;
         publish(frame); frame=null; segment++;
       end
-      if(stop_seen) begin prior_ten=0; segment=0; hs_active=0; active_master=0; return; end
+      if(stop_seen) begin prior_ten=0; prior_device_id=0; segment=0; hs_active=0; active_master=0; return; end
       frame=begin_transfer("segment"); frame.segment=segment;
       frame.hs_mode=hs_active; frame.hs_master=active_master;
       frame.restarted=segment!=0; count=0; octets=0; shift=0; return;
@@ -365,6 +406,11 @@ class i2c_monitor extends uvm_monitor;
     if(!octets) begin
       frame.header=shift; frame.read_en=shift[0]; frame.header_ack=!value;
       frame.address=shift[7:1];
+      frame.general_call=shift===8'h00;
+      if(shift===8'hf9 && prior_device_id) begin
+        frame.device_id_selected=1;
+        frame.device_id_target=prior_device_target;
+      end
       if(!segment && shift[7:3]===5'b00001 && !$isunknown(shift[2:0])) begin
         frame.hs_code=1; frame.hs_master=shift[2:0];
       end

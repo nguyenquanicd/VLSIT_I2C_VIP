@@ -121,3 +121,7 @@ See [Run I2C pointer access and page polling with High-speed signaling](spec/hs_
 ## Storage with SMBus ARP and command routing
 
 See [I2C storage with SMBus ARP and command routing](spec/arp_storage.md). Runtime qualification remains NOT_RUN.
+
+## I2C reserved address services
+
+Added General Call software reset, address programming and hardware source policies, plus Device ID selection and repeated-START readback. Added controller/UVM commands and passive decoding for both. [Integration](spec/reserved_address_services.md). Runtime qualification deferred.

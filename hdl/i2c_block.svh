@@ -535,6 +535,38 @@ task automatic combined_transfer(input int unsigned addresses[$],input bit ten[$
                    hs_master,prefix_ticks,hs_ticks);
 endtask
 
+// Device ID selects one participating target within a repeated-START chain.
+task automatic read_device_id(input bit [6:0] target,input int unsigned budget,
+    output logic [23:0] identification,output int unsigned status,
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1);
+  logic [7:0] incoming[$];
+  int unsigned counts[$],completed;
+  identification='x; status=1;
+  if(!(target inside {[8:119]})) return;
+  combined_transfer('{124,124},'{0,0},'{0,1},'{1,3},'{{target,1'b0}},
+                    budget,incoming,counts,completed,status,0,hs_master,prefix_ticks,hs_ticks);
+  if(!status && incoming.size()==3)
+    identification={incoming[0],incoming[1],incoming[2]};
+  else if(!status) status=5;
+endtask
+
+// General Call uses the bus-level ACK observed from all participating targets.
+task automatic general_call(input logic [7:0] command,input logic [7:0] payload[$],
+    input int unsigned budget,output int unsigned acknowledged,status,
+    input int hs_master=-1,input int unsigned prefix_ticks=1,hs_ticks=1);
+  logic [7:0] outgoing[$],incoming[$];
+  int unsigned counts[$],completed;
+  acknowledged=0; status=1;
+  if($isunknown(command)) return;
+  if(command[0]) begin
+    if(!(command[7:1] inside {[8:119]})) return;
+  end else if(!(command inside {8'h04,8'h06}) || payload.size()) return;
+  outgoing=payload; outgoing.push_front(command);
+  combined_transfer('{0},'{0},'{0},'{outgoing.size()},outgoing,budget,
+                    incoming,counts,completed,status,0,hs_master,prefix_ticks,hs_ticks);
+  if(counts.size()) acknowledged=counts[0];
+endtask
+
 // Each backoff entry permits one additional attempt. The common
 // deadline includes waiting for the winning transaction to finish.
 task automatic retry_combined(input int unsigned addresses[$],input bit ten[$],reads[$],
