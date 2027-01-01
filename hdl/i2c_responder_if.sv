@@ -97,6 +97,8 @@ interface i2c_responder_if  (
   endtask
 
 
+  bit smb_alias_enabled;
+  bit [6:0] smb_alias_address;
   bit arp_enabled,arp_resolved,arp_valid,arp_query;
   bit [127:0] udid;
   bit [7:0] arp_command;
@@ -170,7 +172,8 @@ interface i2c_responder_if  (
           end
           read_octet(field); v=field; bytes.push_back(v); q.data.push_back(v);
           match&=!$isunknown(field) && v[0] && v[7:1]>=9 && v[7:1]<120 &&
-                 !(v[7:1] inside {12,7'h61});
+                 !(v[7:1] inside {12,7'h61}) &&
+                 (!smb_alias_enabled || v[7:1]!=smb_alias_address);
           acknowledge(match);
           if(!match) return;
         end
@@ -193,6 +196,15 @@ interface i2c_responder_if  (
   int unsigned smb_reply_cycles=10000;
   int unsigned smb_max_block=255;
   smb_rule smb_commands[int];
+
+  // Keep command-oriented SMBus framing distinct from raw storage pointers.
+  function automatic void configure_smb_alias(input logic [6:0] alias_address);
+    if(running || $isunknown(alias_address) || alias_address<9 || alias_address>=120 ||
+       alias_address inside {7'h0c,7'h61})
+      $fatal(1,"Invalid SMBus alias address");
+    smb_alias_enabled=1;
+    smb_alias_address=alias_address;
+  endfunction
   function automatic bit smb_combined(smb_op_t op);
     return op inside {READ_BYTE,READ_WORD,READ_32,READ_64,PROCESS_CALL,BLOCK_READ,BLOCK_PROCESS_CALL};
   endfunction
@@ -538,10 +550,18 @@ interface i2c_responder_if  (
       rd=address_byte[0];
       if(ten_bit && address_byte!=={5'b11110,address[9:8],1'b1}) selected10=0;
       if(arp_enabled && address_byte[7:1]==7'h61) begin
+        prior=null;
         arp_transaction(address_byte,again);
         if(again) continue;
         return;
       end
+      if(smb_alias_enabled && address_byte[7:1]===smb_alias_address) begin
+        // Keep a combined SMBus request only across its own repeated START.
+        smb_segment(address_byte,prior,again);
+        if(again) continue;
+        return;
+      end
+      if(smb_alias_enabled) prior=null;
       if(arp_enabled && !arp_valid) return;
       if(smb_enabled && !ten_bit && address_byte[7:1]==7'h0c) begin
         if(rd && smb_alert_pending) smb_alert_response();
@@ -565,7 +585,7 @@ interface i2c_responder_if  (
       end
       matched=ten_bit?(address_byte[7:1]=={5'b11110,address[9:8]} && (!rd || selected10)):address_byte[7:1]==address[6:0];
       if(!matched) begin @(negedge scl); return; end
-      if(smb_enabled && !ten_bit) begin
+      if(smb_enabled && !ten_bit && !storage_enabled) begin
         smb_segment(address_byte,prior,again);
         if(again) continue;
         return;
@@ -633,8 +653,17 @@ interface i2c_responder_if  (
 
   task automatic serve();
     if(running) $fatal(1,"Responder already active");
-    if(storage_enabled && (smb_enabled || arp_enabled || ticket_mode || blocking_reply))
-      $fatal(1,"I2C storage owns replies. Disable SMBus, ARP and reactive modes");
+    if(storage_enabled && (blocking_reply || (ticket_mode && !smb_alias_enabled)))
+      $fatal(1,"I2C storage owns core replies. Tickets require an SMBus alias");
+    if(storage_enabled && arp_enabled && ten_bit)
+      $fatal(1,"SMBus ARP requires seven-bit storage addressing");
+    if(storage_enabled && smb_enabled && (ten_bit || (!smb_alias_enabled && smb_commands.num())))
+      $fatal(1,"Configure a seven-bit SMBus alias for storage plus SMBus commands");
+    if(smb_alias_enabled &&
+       (!storage_enabled || !smb_enabled || ten_bit ||
+        ((!arp_enabled || arp_valid) && address[6:0]==smb_alias_address) ||
+        (arp_enabled && arp_has_default && arp_default_addr==smb_alias_address)))
+      $fatal(1,"SMBus alias conflicts with responder configuration");
     running=1;
     idle();
     forever begin

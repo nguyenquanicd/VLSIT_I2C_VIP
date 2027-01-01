@@ -1,6 +1,6 @@
 # Register and EEPROM target policies
 
-Call configure_storage before serve(). Leave it uncalled for normal queued replies. The target uses the existing 7-bit or 10-bit decoder. Use separate instances for SMBus or ARP. Disable ticket_mode and blocking_reply and leave the replies mailbox unused. Provide resolved pull-ups and connect the controller to the same bus.
+Call configure_storage before serve(). Leave it uncalled for normal queued replies. The target uses the existing 7-bit or 10-bit decoder. Enable seven-bit ARP for an assignable storage address. Use a distinct SMBus alias on the same responder for SMBus commands. Keep blocking_reply disabled for storage. ticket_mode applies to SMBus reads on the alias. Provide resolved pull-ups and connect the controller to the same bus.
 
 ```systemverilog
   logic clk,rst_n,scl_low,sda_low;
@@ -44,3 +44,7 @@ See [controller API and sequence](pointer_controller.md) for pointer byte order,
 ## High-speed pointer and page access
 
 See [Run I2C pointer access and page polling with High-speed signaling](hs_pointer.md). Runtime qualification remains NOT_RUN.
+
+## Storage with SMBus ARP and command routing
+
+See [I2C storage with SMBus ARP and command routing](arp_storage.md). Runtime qualification remains NOT_RUN.

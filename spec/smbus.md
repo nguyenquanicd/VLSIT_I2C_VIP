@@ -69,3 +69,7 @@ See [Reconstruct registered SMBus commands and PEC from passive I2C segments](pa
 ## Scripted packet error checking
 
 See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). Runtime qualification remains NOT_RUN.
+
+## Storage with SMBus ARP and command routing
+
+See [I2C storage with SMBus ARP and command routing](arp_storage.md). Runtime qualification remains NOT_RUN.

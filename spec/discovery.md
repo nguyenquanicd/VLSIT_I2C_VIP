@@ -32,3 +32,7 @@ UVM sequences include i2c_arp_directed_seq. Runtime qualification is pending.
 ## Managed address reservations
 
 See [managed ARP](managed_arp.md) for UDID-specific reservations, directed confirmation and recovery after interrupted assignment.
+
+## Storage with SMBus ARP and command routing
+
+See [I2C storage with SMBus ARP and command routing](arp_storage.md). Runtime qualification remains NOT_RUN.

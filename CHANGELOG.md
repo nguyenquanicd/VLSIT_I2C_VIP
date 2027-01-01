@@ -117,3 +117,7 @@ See [Retain PEC through retries of combined I2C segment lists](spec/retry_pec.md
 ## High-speed pointer and page access
 
 See [Run I2C pointer access and page polling with High-speed signaling](spec/hs_pointer.md). Runtime qualification remains NOT_RUN.
+
+## Storage with SMBus ARP and command routing
+
+See [I2C storage with SMBus ARP and command routing](spec/arp_storage.md). Runtime qualification remains NOT_RUN.
