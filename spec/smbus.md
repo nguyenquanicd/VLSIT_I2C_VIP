@@ -73,3 +73,7 @@ See [Carry SMBus PEC across scripted repeated START segments](combined_pec.md). 
 ## Storage with SMBus ARP and command routing
 
 See [I2C storage with SMBus ARP and command routing](arp_storage.md). Runtime qualification remains NOT_RUN.
+
+## Clock-low timeout
+
+See [SMBus target clock-low timeout](smbus_clock_timeout.md) for recovery from a stalled bus or an extended local stretch.

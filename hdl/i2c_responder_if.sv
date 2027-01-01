@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package i2c_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
-  typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ,START_BYTE} reserved_kind_t;
+  typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ,START_BYTE,SMBUS_CLOCK_LOW_TIMEOUT} reserved_kind_t;
   class packet;
     reserved_kind_t reserved_kind;
     longint unsigned ticket;
@@ -825,6 +825,38 @@ interface i2c_responder_if  (
     end
   endtask
 
+
+  // Clock-low timeout applies to the resolved bus, including local stretching.
+  // A zero limit leaves ordinary I2C and legacy SMBus timing unchanged.
+  time smb_clock_low_timeout=0;
+  longint unsigned smb_clock_low_timeouts=0;
+
+  task automatic wait_clock_low_timeout();
+    bit expired;
+    forever begin
+      wait(scl===1'b0);
+      expired=0;
+      fork begin
+        fork
+          wait(scl!==1'b0);
+          begin
+            #(smb_clock_low_timeout);
+            #0;
+            expired=scl===1'b0;
+          end
+        join_any
+        disable fork;
+      end join
+      if(expired) return;
+    end
+  endtask
+
+  function automatic void invalidate_tickets();
+    reset_epoch++;
+    issued.delete();
+    answers.delete();
+  endfunction
+
   task automatic serve();
     if(running) $fatal(1,"Responder already active");
     if(storage_enabled && (blocking_reply || (ticket_mode && !smb_alias_enabled)))
@@ -842,20 +874,44 @@ interface i2c_responder_if  (
        (smb_alias_enabled && smb_alias_address==general_hw_address)))
       $fatal(1,"I2C General Call hardware address conflicts with configuration");
     if(device_id_enabled && ten_bit) $fatal(1,"I2C Device ID requires seven-bit addressing");
+    if(smb_clock_low_timeout && !smb_enabled && !arp_enabled)
+      $fatal(1,"Clock-low timeout requires SMBus or ARP mode");
     running=1;
     idle();
     forever begin
       wait(rst_n===1);
-      fork
-        begin forever respond(); end
-        wait(rst_n!==1);
-      join_any
-      disable fork;
+      while(rst_n===1) begin
+        bit clock_timeout;
+        clock_timeout=0;
+        fork
+          begin forever respond(); end
+          wait(rst_n!==1);
+          begin
+            if(smb_clock_low_timeout) begin
+              wait_clock_low_timeout();
+              clock_timeout=1;
+            end else wait(1'b0);
+          end
+        join_any
+        disable fork;
+        idle();
+        if(rst_n===1 && clock_timeout) begin
+          packet notice;
+          invalidate_tickets();
+          smb_clock_low_timeouts++;
+          notice=new();
+          notice.reserved_kind=SMBUS_CLOCK_LOW_TIMEOUT;
+          notice.address=address;
+          notice.code=6;
+          notify_request(notice);
+          wait(scl!==1'b0 || rst_n!==1);
+        end
+      end
       idle();
       smb_alert_pending=0;
       storage_pointer=0; busy_until=0; general_resets=0; general_address_updates=0;
-      reset_epoch++;
-      issued.delete(); answers.delete();
+      smb_clock_low_timeouts=0;
+      invalidate_tickets();
       if(flush_on_reset) discard_queued();
     end
   endtask

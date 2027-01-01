@@ -137,3 +137,7 @@ Added a push-pull UFm write-chain controller, input-only target and passive moni
 ## Bounded I2C bus clear
 
 Expose pulse counts, protocol status and a reference-clock deadline for explicit bus recovery. See [bounded bus clear](spec/bounded_bus_clear.md).
+
+## SMBus target clock-low timeout
+
+Release the bus, invalidate open tickets and resume START detection after a continuous low interval exceeds the configured limit. See [clock-low timeout](spec/smbus_clock_timeout.md).
