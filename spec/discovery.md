@@ -5,9 +5,26 @@ Enable arp_enabled on each responder and supply a distinct udid. Wire the open-d
 * arp_inventory accepts a permission bitmap, an exclusion bitmap and a per-transaction deadline. Exclusions take precedence. Keep managed leases out of the exclusion bitmap unless another owner has claimed their addresses. No Quick Write probe is sent.
 * For each general Get UDID, reuse a permitted lease for that identity, then prefer its reported free address, then the lowest free candidate. Assign Address updates the map only after the PEC transaction succeeds. Assigned entries survive a later failure. Reservations for absent targets persist until the harness explicitly releases them through leased.delete(address) after removal.
 * Status 8 reports a lack of usable addresses. Status 9 reports a repeated UDID within one pass. Electrically indistinguishable devices can respond together. The final general query differentiates a full pool with no more replies from a pending unassigned target. Transport errors retain the SMBus service status.
-* arp_directed(dest,reset_device,budget,uid,status) selects Get UDID or Reset Device with PEC at the ARP address. A directed read also works after resolution and leaves the flags unchanged. The reset clears resolution. Set arp_persistent for address retention or arp_has_default with arp_default_addr to restore a default address. The default address takes precedence. Enable arp_random_id only for devices with a random low 32-bit field. A directed reset does not release controller leases.
+* arp_directed(dest,reset_device,budget,uid,status) selects Get UDID or Reset Device with PEC at the ARP address. A directed read also works after resolution and leaves the flags unchanged. A directed reset does not release controller leases.
 
 See [SMBus 3.3.1](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf), section 6.6.3.
+
+## Address lifecycle across reset
+
+Use one addressing profile per ARP responder. General and directed Reset Device clear Address Resolved (AR) and the pending read selection after a valid PEC. These commands leave core storage and its pointer intact. The responder's `rst_n` models a power-on reset for ARP.
+
+| Addressing profile | Reset Device command | Power-on reset |
+| --- | --- | --- |
+| Volatile address | Clear Address Valid (AV) | Clear AV |
+| `arp_persistent` (PTA) | Keep current address and AV | Reload the last stored address and AV |
+| `arp_has_default` (DTA) | Restore `arp_default_addr` and set AV | Restore `arp_default_addr` and set AV |
+| Fixed address | Retain the address | Retain the address |
+
+For a PTA, the initial `arp_valid` and `address` values seed the simulated nonvolatile storage. A successful Assign Address updates this storage, including AV. A temporary I2C General Call hardware address update affects only the active address. The simulated storage survives `rst_n` within the same interface instance. To start a simulation with an already addressed volatile or DTA responder, set `arp_valid` and `address` before `serve()`. A later `rst_n` assertion applies the selected profile's power-on rules.
+
+`arp_random_id` generates the low 32 UDID bits on power-on for a volatile responder and regenerates them on a valid Reset Device command. Power-on preserves the DTA UDID. The fixed and PTA profiles require a stable UDID.
+
+[SMBus 3.3.1, Table 9](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=53) · [General Reset Device](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=55) · [Directed Reset Device](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=59)
 
 ## Fixed-address devices
 

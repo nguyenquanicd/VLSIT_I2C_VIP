@@ -108,6 +108,8 @@ interface i2c_responder_if  (
   bit arp_persistent,arp_has_default,arp_random_id;
   bit arp_fixed,arp_directed_only;
   bit [6:0] arp_default_addr;
+  bit arp_stored_valid;
+  bit [6:0] arp_stored_address;
 
   function automatic bit configure_fixed_arp(input logic [6:0] fixed_address,input bit discoverable);
     if(running || ten_bit || $isunknown(fixed_address) ||
@@ -122,13 +124,21 @@ interface i2c_responder_if  (
     return 1;
   endfunction
 
-  function automatic void reset_arp_state();
+  function automatic void reset_arp_state(input bit power_on=0);
     arp_resolved=0; arp_query=0;
+    arp_command=0;
     if(arp_fixed) arp_valid=1;
     else if(arp_has_default) begin
-      address=arp_default_addr; arp_valid=1;
-    end else if(!arp_persistent) arp_valid=0;
-    if(!arp_fixed && arp_random_id) udid[31:0]=$urandom();
+      address={3'b0,arp_default_addr};
+      arp_valid=1;
+    end else if(arp_persistent) begin
+      if(power_on) begin
+        arp_valid=arp_stored_valid;
+        if(arp_valid) address={3'b0,arp_stored_address};
+      end
+    end else arp_valid=0;
+    if(arp_random_id && !arp_fixed && !arp_persistent && (!power_on || !arp_has_default))
+      udid[31:0]=$urandom();
   endfunction
   task automatic arp_transaction(input byte unsigned h,output bit repeated_start);
     packet q;
@@ -205,7 +215,15 @@ interface i2c_responder_if  (
           1: arp_resolved=0;
           2: reset_arp_state();
           default: reset_arp_state();
-          4: begin address=v[7:1]; arp_valid=1; arp_resolved=1; end
+          4: begin
+            address={3'b0,v[7:1]};
+            arp_valid=1;
+            arp_resolved=1;
+            if(arp_persistent) begin
+              arp_stored_address=v[7:1];
+              arp_stored_valid=1;
+            end
+          end
         endcase
       end
     end
@@ -619,7 +637,7 @@ interface i2c_responder_if  (
       storage_pointer=0; busy_until=0; arp_query=0;
       general_resets++;
     end
-    if(general_hw_address_valid) begin
+    if(general_hw_address_valid && !(arp_enabled && arp_fixed)) begin
       address={3'b0,general_hw_address};
       if(arp_enabled) begin arp_valid=1; arp_resolved=0; end
       general_address_updates++;
@@ -953,8 +971,14 @@ interface i2c_responder_if  (
     if(running) $fatal(1,"Responder already active");
     if(storage_enabled && (blocking_reply || (ticket_mode && !smb_alias_enabled)))
       $fatal(1,"I2C storage owns core replies. Tickets require an SMBus alias");
-    if(storage_enabled && arp_enabled && ten_bit)
-      $fatal(1,"SMBus ARP requires seven-bit storage addressing");
+    if(arp_enabled && ten_bit)
+      $fatal(1,"SMBus ARP requires seven-bit addressing");
+    if(arp_enabled && ((arp_persistent && (arp_has_default || arp_fixed || arp_random_id)) ||
+                      (arp_fixed && (arp_has_default || arp_random_id))))
+      $fatal(1,"Incompatible SMBus ARP address or UDID configuration");
+    if(arp_enabled && arp_has_default &&
+       (!(arp_default_addr inside {[7'h09:7'h77]}) || arp_default_addr inside {7'h0c,7'h61}))
+      $fatal(1,"Invalid SMBus ARP default target address");
     if(storage_enabled && smb_enabled && (ten_bit || (!smb_alias_enabled && smb_commands.num())))
       $fatal(1,"Configure a seven-bit SMBus alias for storage plus SMBus commands");
     if(smb_alias_enabled &&
@@ -968,6 +992,21 @@ interface i2c_responder_if  (
     if(device_id_enabled && ten_bit) $fatal(1,"I2C Device ID requires seven-bit addressing");
     if((smb_clock_low_timeout || smb_target_stretch_limit) && !smb_enabled && !arp_enabled)
       $fatal(1,"SMBus timing limits require SMBus or ARP mode");
+    if(arp_enabled) begin
+      bit initially_valid;
+      bit [9:0] initial_address;
+      initially_valid=arp_valid;
+      initial_address=address;
+      if(arp_persistent) begin
+        arp_stored_valid=initially_valid;
+        arp_stored_address=initial_address[6:0];
+      end
+      reset_arp_state(1);
+      if(initially_valid && !arp_persistent) begin
+        address=initial_address;
+        arp_valid=1;
+      end
+    end
     running=1;
     idle();
     forever begin
@@ -1012,7 +1051,7 @@ interface i2c_responder_if  (
       end
       idle();
       smb_alert_pending=0;
-      if(arp_fixed) reset_arp_state();
+      if(arp_enabled) reset_arp_state(1);
       smb_arp_notify_sources='0; smb_arp_notify_count=0;
       storage_pointer=0; busy_until=0; general_resets=0; general_address_updates=0;
       smb_clock_low_timeouts=0; smb_target_stretch_timeouts=0;
