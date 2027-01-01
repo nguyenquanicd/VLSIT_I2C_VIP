@@ -76,4 +76,4 @@ See [I2C storage with SMBus ARP and command routing](arp_storage.md). Runtime qu
 
 ## Clock-low timeout
 
-See [SMBus target clock-low timeout](smbus_clock_timeout.md) for recovery from a stalled bus or an extended local stretch.
+See [SMBus target clock-low timeout](smbus_clock_timeout.md) for recovery from a continuous low interval on the resolved bus. Use the [cumulative target stretch limit](smbus_stretch_limit.md) to bound target-driven holds across a complete message.

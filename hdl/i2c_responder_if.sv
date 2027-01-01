@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package i2c_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
-  typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ,START_BYTE,SMBUS_CLOCK_LOW_TIMEOUT} reserved_kind_t;
+  typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ,START_BYTE,
+                SMBUS_CLOCK_LOW_TIMEOUT,SMBUS_TARGET_STRETCH_TIMEOUT} reserved_kind_t;
   class packet;
     reserved_kind_t reserved_kind;
     longint unsigned ticket;
@@ -830,6 +831,8 @@ interface i2c_responder_if  (
   // A zero limit leaves ordinary I2C and legacy SMBus timing unchanged.
   time smb_clock_low_timeout=0;
   longint unsigned smb_clock_low_timeouts=0;
+  time smb_target_stretch_limit=0;
+  longint unsigned smb_target_stretch_timeouts=0;
 
   task automatic wait_clock_low_timeout();
     bit expired;
@@ -843,6 +846,55 @@ interface i2c_responder_if  (
             #(smb_clock_low_timeout);
             #0;
             expired=scl===1'b0;
+          end
+        join_any
+        disable fork;
+      end join
+      if(expired) return;
+    end
+  endtask
+
+  task automatic wait_message_edge(input bit stop);
+    logic previous;
+    previous=sda;
+    forever begin
+      @(sda);
+      if(scl===1'b1 && previous===!stop && sda===stop) return;
+      previous=sda;
+    end
+  endtask
+
+  // Charge only this target's driven intervals. The controller can be
+  // driving SCL low at the same time, so this is an upper bound.
+  task automatic wait_target_stretch_timeout();
+    realtime remaining, started;
+    bit expired;
+    forever begin
+      wait_message_edge(0);
+      remaining=smb_target_stretch_limit;
+      expired=0;
+      fork begin
+        fork
+          wait_message_edge(1);
+          begin
+            forever begin
+              wait(scl_low===1'b1);
+              started=$realtime;
+              fork begin
+                fork
+                  wait(scl_low!==1'b1);
+                  begin
+                    #(remaining);
+                    #0;
+                    expired=scl_low===1'b1;
+                  end
+                join_any
+                disable fork;
+              end join
+              if(expired) break;
+              remaining-=$realtime-started;
+              if(remaining<0) remaining=0;
+            end
           end
         join_any
         disable fork;
@@ -874,15 +926,15 @@ interface i2c_responder_if  (
        (smb_alias_enabled && smb_alias_address==general_hw_address)))
       $fatal(1,"I2C General Call hardware address conflicts with configuration");
     if(device_id_enabled && ten_bit) $fatal(1,"I2C Device ID requires seven-bit addressing");
-    if(smb_clock_low_timeout && !smb_enabled && !arp_enabled)
-      $fatal(1,"Clock-low timeout requires SMBus or ARP mode");
+    if((smb_clock_low_timeout || smb_target_stretch_limit) && !smb_enabled && !arp_enabled)
+      $fatal(1,"SMBus timing limits require SMBus or ARP mode");
     running=1;
     idle();
     forever begin
       wait(rst_n===1);
       while(rst_n===1) begin
-        bit clock_timeout;
-        clock_timeout=0;
+        bit clock_timeout,stretch_timeout;
+        clock_timeout=0; stretch_timeout=0;
         fork
           begin forever respond(); end
           wait(rst_n!==1);
@@ -892,15 +944,26 @@ interface i2c_responder_if  (
               clock_timeout=1;
             end else wait(1'b0);
           end
+          begin
+            if(smb_target_stretch_limit) begin
+              wait_target_stretch_timeout();
+              stretch_timeout=1;
+            end else wait(1'b0);
+          end
         join_any
         disable fork;
         idle();
-        if(rst_n===1 && clock_timeout) begin
+        if(rst_n===1 && (clock_timeout || stretch_timeout)) begin
           packet notice;
           invalidate_tickets();
-          smb_clock_low_timeouts++;
           notice=new();
-          notice.reserved_kind=SMBUS_CLOCK_LOW_TIMEOUT;
+          if(stretch_timeout) begin
+            smb_target_stretch_timeouts++;
+            notice.reserved_kind=SMBUS_TARGET_STRETCH_TIMEOUT;
+          end else begin
+            smb_clock_low_timeouts++;
+            notice.reserved_kind=SMBUS_CLOCK_LOW_TIMEOUT;
+          end
           notice.address=address;
           notice.code=6;
           notify_request(notice);
@@ -910,7 +973,7 @@ interface i2c_responder_if  (
       idle();
       smb_alert_pending=0;
       storage_pointer=0; busy_until=0; general_resets=0; general_address_updates=0;
-      smb_clock_low_timeouts=0;
+      smb_clock_low_timeouts=0; smb_target_stretch_timeouts=0;
       invalidate_tickets();
       if(flush_on_reset) discard_queued();
     end

@@ -2,6 +2,8 @@
 
 Initial unverified initiator and pin monitor preview.
 
+The SMBus and ARP responder can bound cumulative target-driven SCL holds across a message, including repeated STARTs and waits for reactive replies.
+
 ## Unreleased block API
 
 7/10-bit addressing, byte arrays, combined write and repeated START read, ACK/NACK, stretching and arbitration loss. Verification deferred.
