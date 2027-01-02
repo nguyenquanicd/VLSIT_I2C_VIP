@@ -8,6 +8,8 @@ The deadline remains measured in reference cycles and applies to both cadences a
 
 The passive monitor marks the initial code segment with hs_code and records hs_master. After a valid repeated START, subsequent segments carry hs_mode and the same master ID until STOP or decoder reset. A High-speed master code with ACK or payload is malformed. These segments use the raw I2C transfer stream.
 
+Use the [mixed-speed bus bridge](hs_bridge.md) when High-speed traffic shares a harness with a separate Standard/Fast segment.
+
 ## High-speed target clock stretching after ACK
 
 Set `hs_target_enabled=1` on `i2c_responder_if` before serving an Hs-capable target. A master code with a released ninth bit followed by Repeated START opens the Hs session. STOP or reset closes it. The responder reports the preamble as `HIGH_SPEED_MASTER_CODE` and marks raw and storage access packets with `hs_mode`. Seven-bit and ten-bit address selection use the existing address decoder. Devices on this segment must reserve the master-code headers `00001xxx`; they overlap the SMBus Host Notify wire header at address 08h.

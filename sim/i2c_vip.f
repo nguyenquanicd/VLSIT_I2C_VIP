@@ -9,4 +9,5 @@ hdl/i2c_responder_if.sv
 hdl/i2c_advanced.sv
 hdl/i2c_profile.sv
 hdl/i2c_ufm.sv
+hdl/i2c_hs_bridge.sv
 uvm/i2c_vip_pkg.sv
