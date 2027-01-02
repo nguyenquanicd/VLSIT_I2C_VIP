@@ -14,6 +14,8 @@ class i2c_transfer extends uvm_sequence_item;
   bit repeated_end;
   bit ten_bit;
   bit hs_code,hs_mode,start_byte,after_start_byte;
+  bit hs_stretch_probe_valid;
+  int unsigned hs_stretch_intervals=0,hs_stretch_violations=0;
   bit general_call,device_id_selected;
   bit [6:0] device_id_target;
   bit [2:0] hs_master;
@@ -62,6 +64,8 @@ class i2c_transfer extends uvm_sequence_item;
     repeated_end=source.repeated_end;
     ten_bit=source.ten_bit;
     hs_code=source.hs_code; hs_mode=source.hs_mode; hs_master=source.hs_master;
+    hs_stretch_probe_valid=source.hs_stretch_probe_valid;
+    hs_stretch_intervals=source.hs_stretch_intervals; hs_stretch_violations=source.hs_stretch_violations;
     start_byte=source.start_byte; after_start_byte=source.after_start_byte;
     general_call=source.general_call;
     device_id_selected=source.device_id_selected; device_id_target=source.device_id_target;
@@ -82,6 +86,8 @@ class i2c_transfer extends uvm_sequence_item;
     if(ten_bit!==other.ten_bit || hs_code!=other.hs_code || hs_mode!=other.hs_mode ||
        hs_master!=other.hs_master || start_byte!=other.start_byte ||
        after_start_byte!=other.after_start_byte) return 0;
+    if(hs_stretch_probe_valid!=other.hs_stretch_probe_valid || hs_stretch_intervals!=other.hs_stretch_intervals ||
+       hs_stretch_violations!=other.hs_stretch_violations) return 0;
     if(general_call!=other.general_call || device_id_selected!=other.device_id_selected ||
        device_id_target!=other.device_id_target || segment!==other.segment) return 0;
     return 1;
@@ -129,6 +135,9 @@ class i2c_transfer extends uvm_sequence_item;
     recorder.record_field("hs_code",hs_code,1,UVM_BIN);
     recorder.record_field("hs_mode",hs_mode,1,UVM_BIN);
     recorder.record_field("hs_master",hs_master,3,UVM_DEC);
+    recorder.record_field("hs_stretch_probe_valid",hs_stretch_probe_valid,1,UVM_BIN);
+    recorder.record_field("hs_stretch_intervals",hs_stretch_intervals,32,UVM_DEC);
+    recorder.record_field("hs_stretch_violations",hs_stretch_violations,32,UVM_DEC);
     recorder.record_field("start_byte",start_byte,1,UVM_BIN);
     recorder.record_field("after_start_byte",after_start_byte,1,UVM_BIN);
     recorder.record_field("segment",segment,$bits(segment),UVM_HEX);
@@ -255,6 +264,31 @@ class i2c_smb_extension_record extends uvm_object;
   function new(string name="i2c_smb_extension_record"); super.new(name); endfunction
 endclass
 
+class i2c_hs_stretch_record extends uvm_object;
+  realtime started_at,finished_at;
+  logic [7:0] header;
+  bit [2:0] master_code;
+  logic previous_ninth;
+  int unsigned segment,octet,bit_slot;
+  bit after_ninth,violation,scl_high_during_hold,probe_unknown,interrupted;
+  `uvm_object_utils_begin(i2c_hs_stretch_record)
+    `uvm_field_real(started_at,UVM_DEFAULT)
+    `uvm_field_real(finished_at,UVM_DEFAULT)
+    `uvm_field_int(header,UVM_DEFAULT)
+    `uvm_field_int(master_code,UVM_DEFAULT)
+    `uvm_field_int(previous_ninth,UVM_DEFAULT)
+    `uvm_field_int(segment,UVM_DEFAULT)
+    `uvm_field_int(octet,UVM_DEFAULT)
+    `uvm_field_int(bit_slot,UVM_DEFAULT)
+    `uvm_field_int(after_ninth,UVM_DEFAULT)
+    `uvm_field_int(violation,UVM_DEFAULT)
+    `uvm_field_int(scl_high_during_hold,UVM_DEFAULT)
+    `uvm_field_int(probe_unknown,UVM_DEFAULT)
+    `uvm_field_int(interrupted,UVM_DEFAULT)
+  `uvm_object_utils_end
+  function new(string name="i2c_hs_stretch_record"); super.new(name); endfunction
+endclass
+
 class i2c_monitor extends uvm_monitor;
   `uvm_component_utils(i2c_monitor)
   i2c_cfg cfg;
@@ -263,6 +297,7 @@ class i2c_monitor extends uvm_monitor;
   uvm_analysis_port #(i2c_arp_record) arp_observed;
   uvm_analysis_port #(i2c_smb_clock_event) smb_clock_events;
   uvm_analysis_port #(i2c_smb_extension_record) smb_extensions;
+  uvm_analysis_port #(i2c_hs_stretch_record) hs_stretches;
   i2c_smb_record pending_smb;
   i2c_arp_record pending_arp;
   i2c_smb_clock_event smb_clock_context;
@@ -272,6 +307,8 @@ class i2c_monitor extends uvm_monitor;
   bit extension_active,controller_extension_valid,target_extension_valid;
   realtime extension_started_at,controller_window_started,previous_extension_sample,controller_extra_ns,target_extra_ns;
   logic previous_controller_extra,previous_target_extra;
+  i2c_hs_stretch_record pending_hs_stretch;
+  logic last_hs_ninth;
 
   function automatic logic [7:0] pec_byte(logic [7:0] remainder,v);
     for(int i=7;i>=0;i--) begin
@@ -505,6 +542,7 @@ class i2c_monitor extends uvm_monitor;
     if(!outstanding) current_phase.drop_objection(this,"received");
   endfunction
   function void terminate_partial(bit reset,string reason="framing",bit report_smb_abort=0);
+    finish_hs_stretch(1);
     report_smb_extension(SMB_EXTENSION_ABORT);
     while(active_items.size()) begin
       transfer_t partial;
@@ -523,6 +561,7 @@ class i2c_monitor extends uvm_monitor;
     arp_observed=new("arp_observed",this);
     smb_clock_events=new("smb_clock_events",this);
     smb_extensions=new("smb_extensions",this);
+    hs_stretches=new("hs_stretches",this);
     transfers=new("transfers",this);
     internal_ap=new("internal_ap",this);
     outstanding_ap=new("outstanding_ap",this); samples=new("samples",this);
@@ -553,6 +592,8 @@ class i2c_monitor extends uvm_monitor;
       if(cfg.smb_monitor_controller_extension_limit || cfg.smb_monitor_target_extension_limit)
         observe_smb_extension(cfg.vif.mon.smb_monitor_controller_extra_low,
                               cfg.vif.mon.smb_monitor_target_stretch_low);
+      if(cfg.observe_hs_target_stretch)
+        observe_hs_stretch(pkt.scl,cfg.vif.mon.smb_monitor_target_stretch_low);
       if(cfg.smb_monitor_clock_low_timeout) observe_smb_clock(pkt.scl);
       if(cfg.decode_limit && active_items.size() &&
          cycle_count-active_items[0].start_cycle-segment_low_samples>=cfg.decode_limit)
@@ -562,6 +603,56 @@ class i2c_monitor extends uvm_monitor;
       samples.write(pkt);
     end
   endtask
+
+  function void finish_hs_stretch(input bit interrupted=0);
+    i2c_hs_stretch_record observation;
+    if(pending_hs_stretch==null) return;
+    observation=pending_hs_stretch;
+    pending_hs_stretch=null;
+    observation.finished_at=$realtime;
+    observation.interrupted=interrupted;
+    if(frame!=null) begin
+      frame.hs_stretch_intervals++;
+      if(observation.violation) begin
+        frame.hs_stretch_violations++;
+        frame.malformed=1;
+        if(!frame.reason.len()) frame.reason="High-speed target stretched SCL outside the post-ACK clock LOW interval";
+      end
+    end
+    if(cfg.en_monitor_ap) hs_stretches.write(observation);
+  endfunction
+
+  function void observe_hs_stretch(input logic scl,target_low);
+    if(frame==null || !frame.hs_mode) return;
+    if($isunknown(target_low)) begin
+      frame.hs_stretch_probe_valid=0;
+      if(pending_hs_stretch!=null) begin
+        pending_hs_stretch.probe_unknown=1;
+        finish_hs_stretch(1);
+      end
+      return;
+    end
+    if(target_low===0) begin finish_hs_stretch(); return; end
+    if(pending_hs_stretch==null) begin
+      pending_hs_stretch=i2c_hs_stretch_record::type_id::create("hs_stretch");
+      pending_hs_stretch.started_at=$realtime;
+      pending_hs_stretch.master_code=frame.hs_master;
+      pending_hs_stretch.header=octets?frame.header:'x;
+      pending_hs_stretch.segment=segment;
+      pending_hs_stretch.octet=octets;
+      pending_hs_stretch.bit_slot=count+1;
+      pending_hs_stretch.after_ninth=count==0 && octets>0;
+      pending_hs_stretch.previous_ninth=last_hs_ninth;
+      pending_hs_stretch.violation=!pending_hs_stretch.after_ninth;
+    end
+    if(scl===1) begin
+      pending_hs_stretch.scl_high_during_hold=1;
+      pending_hs_stretch.violation=1;
+    end else if($isunknown(scl)) begin
+      pending_hs_stretch.probe_unknown=1;
+      frame.hs_stretch_probe_valid=0;
+    end
+  endfunction
 
   function void observe_smb_extension(input logic controller_extra,target_extra);
     realtime elapsed;
@@ -652,6 +743,7 @@ class i2c_monitor extends uvm_monitor;
       arp_observed.write(pending_arp); pending_arp=null;
     end
     hs_active=0; active_master=0;
+    last_hs_ninth='x;
     prior_device_id=0; prior_device_target=0; start_byte_active=0;
     frame=null; last_scl=1; last_sda=1; prior_ten=0; segment=0;
     segment_low_samples=0;
@@ -668,6 +760,7 @@ class i2c_monitor extends uvm_monitor;
     stop_seen=last_scl===1 && p.scl===1 && last_sda===0 && value===1;
     last_scl=p.scl; last_sda=value;
     if(start_seen || stop_seen) begin
+      finish_hs_stretch(1);
       report_smb_clock(stop_seen?SMB_RECOVERY_STOP:SMB_RECOVERY_START,1);
       if(stop_seen) report_smb_extension(SMB_EXTENSION_STOP);
       if(frame!=null) begin
@@ -711,6 +804,8 @@ class i2c_monitor extends uvm_monitor;
       frame=begin_transfer("segment"); frame.segment=segment;
       segment_low_samples=0;
       frame.hs_mode=hs_active; frame.hs_master=active_master;
+      frame.hs_stretch_probe_valid=cfg.observe_hs_target_stretch && hs_active;
+      last_hs_ninth='x;
       frame.restarted=segment!=0; frame.after_start_byte=start_byte_active;
       count=0; octets=0; shift=0; return;
     end
@@ -739,6 +834,7 @@ class i2c_monitor extends uvm_monitor;
     end else begin
       frame.words.push_back(shift); frame.ninth.push_back(value);
     end
+    last_hs_ninth=value;
     octets++; count=0;
     report_smb_extension(SMB_EXTENSION_ACK);
   endfunction

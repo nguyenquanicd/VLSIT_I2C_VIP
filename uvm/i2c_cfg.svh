@@ -10,6 +10,7 @@ class i2c_cfg extends uvm_object;
   int unsigned smb_limit=255;
   time smb_monitor_clock_low_timeout=0;
   time smb_monitor_controller_extension_limit=0,smb_monitor_target_extension_limit=0;
+  bit observe_hs_target_stretch=0;
   function bit map_smb(input bit [6:0] addr,input byte unsigned cmd,
                        input i2c_service_types::smb_op_t op,input bit pec);
     import i2c_service_types::*;

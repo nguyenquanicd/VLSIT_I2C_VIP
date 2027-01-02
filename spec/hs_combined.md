@@ -16,6 +16,14 @@ During Hs, the responder applies configured raw and storage delays only from the
 
 The Hs target service handles raw I2C and storage transactions. SMBus management and command routes are available in F/S mode. Connect resolved SDA and SCL with a reference clock that supports the selected Hs cadence. The analog current-source pull-up is a testbench responsibility. Runtime qualification remains NOT_RUN.
 
+### Passive High-speed stretch observation
+
+Set `i2c_cfg.observe_hs_target_stretch=1` and connect the target's local SCL pull-down indication to `smb_monitor_target_stretch_low` on the monitor interface. This uses the same endpoint probe as the passive SMBus timing measurement. Keep `en_monitor_ap` enabled and subscribe to `agent.monitor.hs_stretches`. The check starts at the Repeated START after a valid High-speed master code and stops at STOP or monitor reset.
+
+Each record includes the segment, zero-based octet, one-based next bit slot, previous ninth-bit sample and sampled start and finish times. `after_ninth` identifies the LOW interval immediately following the address or data acknowledgement clock. A hold during an address or data bit, during the acknowledgement clock itself, or while resolved SCL is sampled HIGH is flagged. The decoded segment reports `hs_stretch_intervals` and `hs_stretch_violations`. A logic X or Z on the probe invalidates measurement coverage for that segment, and a boundary or reset closes any still-open record. Choose a sampling rate that resolves both SCL and the target pull-down indication. The reported intervals are digital pin observations of the connected target.
+
+[NXP UM10204 §§5.3.1–5.3.2, High-speed clock stretching](https://assets.nexperia.com/documents/user-manual/UM10204.pdf#page=37)
+
 The example sends a repeated-START register read to a seven-bit target followed by a read from a ten-bit target.
 
 ~~~systemverilog
