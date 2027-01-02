@@ -8,6 +8,14 @@ The deadline remains measured in reference cycles and applies to both cadences a
 
 The passive monitor marks the initial code segment with hs_code and records hs_master. After a valid repeated START, subsequent segments carry hs_mode and the same master ID until STOP or decoder reset. A High-speed master code with ACK or payload is malformed. These segments use the raw I2C transfer stream.
 
+## High-speed target clock stretching after ACK
+
+Set `hs_target_enabled=1` on `i2c_responder_if` before serving an Hs-capable target. A master code with a released ninth bit followed by Repeated START opens the Hs session. STOP or reset closes it. The responder reports the preamble as `HIGH_SPEED_MASTER_CODE` and marks raw and storage access packets with `hs_mode`. Seven-bit and ten-bit address selection use the existing address decoder. Devices on this segment must reserve the master-code headers `00001xxx`; they overlap the SMBus Host Notify wire header at address 08h.
+
+During Hs, the responder applies configured raw and storage delays only from the falling edge after an ACK, before the next byte. A prequeued raw response can still NACK the address using `code[0]`. For a deferred ticket or blocking mailbox reply, the responder first ACKs a matched address and then stretches in the following LOW interval while awaiting the response. `hs_reply_cycles` bounds that wait in reference edges and defaults to 10000. Zero leaves the wait subject to interface reset and any configured bus timeout. A deferred rejection or timeout releases read data or NACKs the first write byte, and the target reports the outcome in its request mailbox. A busy storage target continues to NACK its address.
+
+The Hs target service handles raw I2C and storage transactions. SMBus management and command routes are available in F/S mode. Connect resolved SDA and SCL with a reference clock that supports the selected Hs cadence. The analog current-source pull-up is a testbench responsibility. Runtime qualification remains NOT_RUN.
+
 The example sends a repeated-START register read to a seven-bit target followed by a read from a ten-bit target.
 
 ~~~systemverilog

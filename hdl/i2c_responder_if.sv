@@ -2,7 +2,7 @@
 package i2c_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
   typedef enum {ORDINARY,GENERAL_CALL,DEVICE_ID_SELECT,DEVICE_ID_READ,START_BYTE,
-                SMBUS_CLOCK_LOW_TIMEOUT,SMBUS_TARGET_STRETCH_TIMEOUT} reserved_kind_t;
+                SMBUS_CLOCK_LOW_TIMEOUT,SMBUS_TARGET_STRETCH_TIMEOUT,HIGH_SPEED_MASTER_CODE} reserved_kind_t;
   class packet;
     reserved_kind_t reserved_kind;
     longint unsigned ticket;
@@ -11,6 +11,7 @@ package i2c_responder_pkg;
     bit [63:0] address;
     bit [31:0] id,meta,code;
     bit write;
+    bit hs_mode;
     int unsigned delay_cycles,count;
     logic [31:0] data[$],mask[$],side[$];
     function logic [31:0] word(int unsigned i);
@@ -60,6 +61,11 @@ interface i2c_responder_if  (
 
   bit [9:0] address=10'h20;
   bit ten_bit,selected10;
+  bit hs_target_enabled,hs_mode_active;
+  int unsigned hs_reply_cycles=10000;
+  always @(posedge sda or negedge rst_n) begin
+    if(rst_n!==1 || scl===1) hs_mode_active=0;
+  end
   // Optional per-byte response timing. side[i][30:0] is the stretch
   // interval, bit 31 requests a NACK on a received write byte.
   bit byte_policy;
@@ -100,6 +106,7 @@ interface i2c_responder_if  (
 
   task automatic idle();
     scl_low=0; sda_low=0; selected10=0;
+    hs_mode_active=0;
   endtask
 
 
@@ -582,8 +589,10 @@ interface i2c_responder_if  (
       busy_nacks++; q.code[0]=1;
       acknowledge(0); notify_request(q); return;
     end
-    @(negedge scl); sda_low=1; storage_hold();
+    @(negedge scl); sda_low=1;
+    if(!hs_mode_active) storage_hold();
     @(posedge scl); @(negedge scl); sda_low=0;
+    if(hs_mode_active && q.write) storage_hold();
     fork begin
       fork
         begin
@@ -598,7 +607,8 @@ interface i2c_responder_if  (
               else candidate=(candidate<<8)|pointer_t'(v);
               if(received+1==pointer_bytes && candidate>=storage_capacity) accept_byte=0;
             end else if(storage_protected) accept_byte=0;
-            @(negedge scl); sda_low=accept_byte; storage_hold();
+            @(negedge scl); sda_low=accept_byte;
+            if(!hs_mode_active) storage_hold();
             @(posedge scl);
             q.data.push_back(v); q.side.push_back({31'b0,sda}); q.count++;
             if(accept_byte) begin
@@ -615,6 +625,7 @@ interface i2c_responder_if  (
             end else q.code[1]=1;
             @(negedge scl); sda_low=0;
             if(!accept_byte) break;
+            if(hs_mode_active) storage_hold();
           end else forever begin
             v=storage.exists(storage_pointer)?storage[storage_pointer]:storage_fill;
             sda_low=!v[7]; storage_hold();
@@ -788,6 +799,52 @@ interface i2c_responder_if  (
     notify_request(q);
   endtask
 
+  // In Hs mode, a policy that is not yet available can be fetched during
+  // the LOW interval after the address ACK, without stretching the ACK bit.
+  task automatic hs_address_reply(input packet q,input bit rd,output packet r,output bit accepted);
+    bit deferred,ready;
+    logic [31:0] first_policy;
+    @(negedge scl);
+    deferred=ticket_mode;
+    if(!ticket_mode) begin
+      if(replies.try_get(r)) deferred=0;
+      else if(blocking_reply) deferred=1;
+      else r=new();
+    end
+    accepted=deferred?1:!r.code[0];
+    sda_low=accepted;
+    @(posedge scl); @(negedge scl); sda_low=0;
+    if(!accepted) return;
+    scl_low=1;
+    if(deferred) begin
+      ready=0;
+      fork begin
+        fork
+          begin request_reply(q,r); ready=1; end
+          if(hs_reply_cycles) repeat(hs_reply_cycles) @(posedge clk);
+          else wait(1'b0);
+        join_any
+        disable fork;
+      end join
+      if(!ready) begin
+        if(ticket_mode) begin issued.delete(q.ticket); answers.delete(q.ticket); end
+        q.code=6;
+        r=new(); r.code[0]=1;
+      end
+    end
+    if(r.code[0]) begin
+      if(!q.code) q.code[0]=1;
+    end else begin
+      repeat(r.delay_cycles) @(posedge clk);
+      if(rd && r.data.size()) begin
+        sda_low=!r.data[0][7];
+        first_policy=r.aux(0);
+        if(byte_policy) repeat(first_policy[30:0]) @(posedge clk);
+      end
+    end
+    scl_low=0;
+  endtask
+
   task automatic respond();
     packet q,r;
     smb_context prior;
@@ -797,6 +854,7 @@ interface i2c_responder_if  (
       logic [7:0] address_byte,v;
       bit matched,rd,again,selected_id;
       q=new(); again=0;
+      q.hs_mode=hs_mode_active;
       read_octet(address_byte);
       rd=address_byte[0];
       selected_id=device_selected; device_selected=0;
@@ -816,6 +874,23 @@ interface i2c_responder_if  (
         if(again) continue;
         return;
       end
+      if(hs_target_enabled && !hs_mode_active && address_byte[7:3]===5'b00001) begin
+        prior=null; selected10=0;
+        q.reserved_kind=HIGH_SPEED_MASTER_CODE; q.meta=address_byte;
+        @(negedge scl); sda_low=0; @(posedge scl);
+        q.side.push_back({31'b0,sda});
+        if(sda!==1) q.code[0]=1;
+        @(negedge scl);
+        forever begin
+          @(sda);
+          if(scl===1 && !$isunknown(sda)) begin again=sda===0; break; end
+        end
+        if(!again) q.code[2]=1;
+        hs_mode_active=again && !q.code;
+        notify_request(q);
+        if(hs_mode_active) continue;
+        return;
+      end
       if(address_byte===8'h00 && (general_reset_enable || general_program_enable ||
                                   general_hw_limits.num())) begin
         prior=null; selected10=0;
@@ -831,19 +906,19 @@ interface i2c_responder_if  (
         return;
       end
       if(ten_bit && address_byte!=={5'b11110,address[9:8],1'b1}) selected10=0;
-      if(arp_enabled && address_byte[7:1]==7'h61) begin
+      if(!hs_mode_active && arp_enabled && address_byte[7:1]==7'h61) begin
         prior=null;
         arp_transaction(address_byte,again);
         if(again) continue;
         return;
       end
-      if(smb_enabled && !ten_bit && smb_host_notify && address_byte==8'h10) begin
+      if(!hs_mode_active && smb_enabled && !ten_bit && smb_host_notify && address_byte==8'h10) begin
         prior=null;
         smb_segment(address_byte,prior,again);
         if(again) continue;
         return;
       end
-      if(smb_alias_enabled && address_byte[7:1]===smb_alias_address) begin
+      if(!hs_mode_active && smb_alias_enabled && address_byte[7:1]===smb_alias_address) begin
         // Keep a combined SMBus request only across its own repeated START.
         smb_segment(address_byte,prior,again);
         if(again) continue;
@@ -851,11 +926,11 @@ interface i2c_responder_if  (
       end
       if(smb_alias_enabled) prior=null;
       if(arp_enabled && !arp_valid) return;
-      if(smb_enabled && !ten_bit && address_byte[7:1]==7'h0c) begin
+      if(!hs_mode_active && smb_enabled && !ten_bit && address_byte[7:1]==7'h0c) begin
         if(rd && smbalert_drive_low) smb_alert_response();
         return;
       end
-      if(address_byte[7:3]==5'b00001) begin
+      if(!hs_mode_active && address_byte[7:3]==5'b00001) begin
         q.meta=address_byte; notify_request(q);
         wait(scl===0); @(posedge scl); @(negedge scl);
         // A master-code NACK can be followed by a repeated START or STOP.
@@ -868,7 +943,7 @@ interface i2c_responder_if  (
       end
       matched=ten_bit?(address_byte[7:1]=={5'b11110,address[9:8]} && (!rd || selected10)):address_byte[7:1]==address[6:0];
       if(!matched) begin @(negedge scl); return; end
-      if(smb_enabled && !ten_bit && !storage_enabled) begin
+      if(!hs_mode_active && smb_enabled && !ten_bit && !storage_enabled) begin
         smb_segment(address_byte,prior,again);
         if(again) continue;
         return;
@@ -883,19 +958,25 @@ interface i2c_responder_if  (
         if(again) continue;
         selected10=0; return;
       end
-      @(negedge scl); scl_low=1;
-      if(ticket_mode) request_reply(q,r); else next_reply(r);
-      sda_low=!r.code[0];
-      repeat(r.delay_cycles+1) @(posedge clk); scl_low=0;
-      @(posedge scl); @(negedge scl); sda_low=0;
-      if(r.code[0]) begin selected10=0; return; end
+      if(q.hs_mode) begin
+        bit accepted;
+        hs_address_reply(q,rd,r,accepted);
+        if(!accepted) begin q.code[0]=1; notify_request(q); selected10=0; return; end
+      end else begin
+        @(negedge scl); scl_low=1;
+        if(ticket_mode) request_reply(q,r); else next_reply(r);
+        sda_low=!r.code[0];
+        repeat(r.delay_cycles+1) @(posedge clk); scl_low=0;
+        @(posedge scl); @(negedge scl); sda_low=0;
+        if(r.code[0]) begin selected10=0; return; end
+      end
       fork
         begin
           if(rd) begin
-            foreach(r.data[i]) begin
+            if(!r.code[0]) foreach(r.data[i]) begin
               bit collision;
               sda_low=!r.data[i][7];
-              hold_byte(r,i);
+              if(!q.hs_mode || i) hold_byte(r,i);
               send_target_octet(r.data[i][7:0],arp_enabled && arp_assigned,collision);
               if(collision) begin q.code=3; break; end
               sda_low=0; @(posedge scl);
@@ -909,15 +990,16 @@ interface i2c_responder_if  (
             bit accept_byte;
             read_octet(v);
             policy=r.aux(q.data.size());
-            accept_byte=(!r.count || q.data.size()<r.count) &&
+            accept_byte=!r.code[0] && (!r.count || q.data.size()<r.count) &&
                         !(byte_policy && policy[31]);
             @(negedge scl); sda_low=accept_byte;
-            hold_byte(r,q.data.size());
+            if(!q.hs_mode) hold_byte(r,q.data.size());
             @(posedge scl);
             q.side.push_back({31'b0,sda});
             q.data.push_back(v); q.count++;
             @(negedge scl); sda_low=0;
             if(!accept_byte) begin q.code[1]=1; break; end
+            if(q.hs_mode) hold_byte(r,q.data.size()-1);
           end
           wait(1'b0);
         end
@@ -1044,6 +1126,8 @@ interface i2c_responder_if  (
 
   task automatic serve();
     if(running) $fatal(1,"Responder already active");
+    if(hs_target_enabled && smb_enabled && smb_host_notify)
+      $fatal(1,"I2C High-speed master codes overlap SMBus Host Notify at 08h");
     if(storage_enabled && (blocking_reply || (ticket_mode && !smb_alias_enabled)))
       $fatal(1,"I2C storage owns core replies. Tickets require an SMBus alias");
     if(arp_enabled && ten_bit)
