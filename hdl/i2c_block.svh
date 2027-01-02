@@ -9,7 +9,8 @@ task automatic put_checked(input bit [7:0] value,output int unsigned err,
     if(value[i] && q!==1) begin err=3; return; end
     finish_clocked_bit();
   end
-  cycle_bit(1,q,plan);
+  start_clocked_bit(1,q,plan);
+  finish_clocked_bit(1);
   if(plan!=null) plan.used=0;
   if(strict_lines && $isunknown(q)) err=5;
   else if(q!==0) err=2;
@@ -829,7 +830,7 @@ task automatic segment_read(input bit final_byte,output logic [7:0] value,
   end
   start_clocked_bit(final_byte,ack);
   if(final_byte && ack!==1) begin code=ack===0?3:5; return; end
-  finish_clocked_bit(); sda_low=0;
+  finish_clocked_bit(1); sda_low=0;
 endtask
 
 // Track observed START/STOP edges even between active service calls.
@@ -842,7 +843,7 @@ end
 task automatic segment_start(output int unsigned code);
   code=0; sda_low=0; tick(); scl_low=0; wait_high();
   if(sda!==1) begin code=sda===0?3:5; return; end
-  sda_low=1; tick(); scl_low=1; tick();
+  sda_low=1; hs_rise_assist_armed=0; tick(); scl_low=1; tick();
 endtask
 
 // A reserved preamble must leave the ninth bit recessive.
@@ -961,7 +962,8 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
           completed++;
         end
         if(rc inside {0,2,7,8}) begin
-          sda_low=1; tick(); scl_low=0; wait_high(); sda_low=0; tick();
+          sda_low=1; tick(); scl_low=0; wait_high();
+          sda_low=0; hs_payload_clock=0; tick();
           if(sda!==1) rc=5;
         end
         done=1;

@@ -6,6 +6,14 @@ After acquiring an idle bus, the controller sends START and the High-speed maste
 
 The deadline remains measured in reference cycles and applies to both cadences and any clock stretching. The digital interface uses open-drain pins. Select the reference clock and multipliers for the link and provide appropriate pull-ups. The analog Hs-mode current-source behavior and electrical timing need a separate harness model. See [NXP UM10204 High-speed mode](https://assets.nexperia.com/documents/user-manual/UM10204.pdf#page=39).
 
+### Controller current-source control
+
+Observe `i2c_if.hs_scl_current_source` to control an optional Hs SCL rise-assist model in the harness. It stays low during the F/S master code and its ninth clock. After a valid master-code NACK, the signal first asserts when the controller releases SCL and the resolved clock reaches HIGH before the first Repeated START. After each Repeated START and address or data ACK/NACK, the next release again waits for resolved HIGH before asserting. During intervening Hs clocks it can assert as soon as the controller releases its local SCL pull-down. STOP, reset and attempt cleanup clear the control. A controller that loses arbitration in the master code never asserts it.
+
+Keep the SCL pull-up and open-drain connection in the harness. The signal requests additional pull-up current while the local SCL output is released. A harness modeling voltages and capacitive loads supplies that electrical behavior. Use the Hs segment when a mixed-speed bridge is present. Runtime qualification remains NOT_RUN.
+
+[NXP UM10204 §§5.3.2–5.3.3, Hs current-source timing](https://assets.nexperia.com/documents/user-manual/UM10204.pdf#page=39)
+
 The passive monitor marks the initial code segment with hs_code and records hs_master. After a valid repeated START, subsequent segments carry hs_mode and the same master ID until STOP or decoder reset. A High-speed master code with ACK or payload is malformed. These segments use the raw I2C transfer stream.
 
 Use the [mixed-speed bus bridge](hs_bridge.md) when High-speed traffic shares a harness with a separate Standard/Fast segment.

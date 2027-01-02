@@ -17,6 +17,6 @@ To exercise recovery, drive F/S SCL low continuously for at least `FS_RECOVERY_L
   );
 ~~~
 
-This is a digital harness model using resolved switch primitives. The 1 ps delay orders SDA switch opening before the F/S clamp asserts. Supply analog rise times, voltage translation and current-source pull-ups separately when modeling electrical behavior. Runtime qualification remains NOT_RUN.
+This is a digital harness model using resolved switch primitives. The 1 ps delay orders SDA switch opening before the F/S clamp asserts. Supply analog rise times, voltage translation and current-source pull-ups separately when modeling electrical behavior. Use the [controller's current-source control](hs_combined.md#controller-current-source-control) for rise assistance on `hs_scl`. Runtime qualification remains NOT_RUN.
 
 [NXP UM10204 §§5.3.5–5.3.8](https://assets.nexperia.com/documents/user-manual/UM10204.pdf#page=42)

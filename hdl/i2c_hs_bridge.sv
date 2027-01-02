@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 module i2c_hs_bridge #(
   parameter time FS_RECOVERY_LOW = 1us
 ) (

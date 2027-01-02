@@ -34,10 +34,16 @@ interface i2c_if(input logic clk, rst_n);
   wire smbalert_n;
   wire smbsus_n;
   bit smb_suspend_aware;
-  modport peer(input scl_low, sda_low, output scl, sda);
+  wire hs_scl_current_source;
+  modport peer(input scl_low, sda_low, hs_scl_current_source, output scl, sda);
   int unsigned phase_ticks=1;
   time synchronized_low_time=0,synchronized_high_time=0;
   bit hs_payload_clock;
+  bit hs_rise_assist_armed;
+  // Ordinary Hs bits can assist from release. After a boundary that permits stretching,
+  // wait for the passive pull-up to raise the resolved clock before adding current.
+  assign hs_scl_current_source = (rst_n === 1'b1) && hs_payload_clock &&
+                                 (scl_low === 1'b0) && (hs_rise_assist_armed || scl === 1'b1);
   realtime clock_low_at,bit_high_at;
   always @(scl) if(scl===0) clock_low_at=$realtime;
 
@@ -55,6 +61,7 @@ interface i2c_if(input logic clk, rst_n);
   task automatic sample_edge(); @(posedge clk); endtask
   task automatic wait_high();
     do tick(); while(scl!==1);
+    if(hs_payload_clock) hs_rise_assist_armed=1;
   endtask
   time smb_controller_extra_low[$];
   time smb_controller_stretch_limit=0;
@@ -99,8 +106,9 @@ interface i2c_if(input logic clk, rst_n);
     end
   endtask
 
-  task automatic finish_clocked_bit();
+  task automatic finish_clocked_bit(input bit stretch_next=0);
     realtime remaining,low_started;
+    if(stretch_next) hs_rise_assist_armed=0;
     if(!synchronize_bit_clock()) begin scl_low=1; tick(); return; end
     remaining=synchronized_high_time-($realtime-bit_high_at);
     if(scl===1 && remaining>0.0) begin
@@ -132,6 +140,7 @@ interface i2c_if(input logic clk, rst_n);
   task automatic idle();
     smb_controller_extending=0;
     hs_payload_clock=0;
+    hs_rise_assist_armed=0;
     scl_low='0; sda_low='0; phase_ticks=1; 
   endtask
   task automatic transfer(
