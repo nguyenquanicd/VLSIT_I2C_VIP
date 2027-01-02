@@ -209,14 +209,41 @@ class i2c_arp_record extends uvm_object;
   endfunction
 endclass
 
+typedef enum {SMB_SCL_TIMEOUT,SMB_SCL_RELEASED,SMB_SCL_UNKNOWN,SMB_RECOVERY_STOP,
+              SMB_RECOVERY_START,SMB_RECOVERY_RESET,SMB_RECOVERY_NEW_TIMEOUT} i2c_smb_clock_event_kind;
+
+class i2c_smb_clock_event extends uvm_object;
+  i2c_smb_clock_event_kind kind;
+  longint unsigned timeout_id;
+  realtime low_started,timeout_at,observed_at;
+  bit in_segment,header_valid;
+  logic [7:0] header;
+  `uvm_object_utils_begin(i2c_smb_clock_event)
+    `uvm_field_enum(i2c_smb_clock_event_kind,kind,UVM_DEFAULT)
+    `uvm_field_int(timeout_id,UVM_DEFAULT)
+    `uvm_field_real(low_started,UVM_DEFAULT)
+    `uvm_field_real(timeout_at,UVM_DEFAULT)
+    `uvm_field_real(observed_at,UVM_DEFAULT)
+    `uvm_field_int(in_segment,UVM_DEFAULT)
+    `uvm_field_int(header_valid,UVM_DEFAULT)
+    `uvm_field_int(header,UVM_DEFAULT)
+  `uvm_object_utils_end
+  function new(string name="i2c_smb_clock_event"); super.new(name); endfunction
+endclass
+
 class i2c_monitor extends uvm_monitor;
   `uvm_component_utils(i2c_monitor)
   i2c_cfg cfg;
   int count,octets,segment;
   uvm_analysis_port #(i2c_smb_record) smb_observed;
   uvm_analysis_port #(i2c_arp_record) arp_observed;
+  uvm_analysis_port #(i2c_smb_clock_event) smb_clock_events;
   i2c_smb_record pending_smb;
   i2c_arp_record pending_arp;
+  i2c_smb_clock_event smb_clock_context;
+  bit scl_low_tracking,hold_expired;
+  realtime scl_low_started;
+  longint unsigned smb_clock_timeout_id=0,segment_low_samples=0;
 
   function automatic logic [7:0] pec_byte(logic [7:0] remainder,v);
     for(int i=7;i>=0;i--) begin
@@ -449,17 +476,23 @@ class i2c_monitor extends uvm_monitor;
     outstanding_ap.write(outstanding);
     if(!outstanding) current_phase.drop_objection(this,"received");
   endfunction
-  function void terminate_partial(bit reset,string reason="framing");
+  function void terminate_partial(bit reset,string reason="framing",bit report_smb_abort=0);
     while(active_items.size()) begin
       transfer_t partial;
       partial=active_items[0]; partial.aborted_by_reset=reset; partial.malformed=!reset; partial.reason=reason;
       publish(partial);
+    end
+    if(report_smb_abort && pending_smb!=null) begin
+      pending_smb.finished=$time;
+      pending_smb.framing_error=1; pending_smb.pec_error=pending_smb.use_pec;
+      if(cfg.en_monitor_ap) smb_observed.write(pending_smb);
     end
     flush_decoder();
   endfunction
   function new(string name,uvm_component parent);
     super.new(name,parent); smb_observed=new("smb_observed",this);
     arp_observed=new("arp_observed",this);
+    smb_clock_events=new("smb_clock_events",this);
     transfers=new("transfers",this);
     internal_ap=new("internal_ap",this);
     outstanding_ap=new("outstanding_ap",this); samples=new("samples",this);
@@ -473,23 +506,67 @@ class i2c_monitor extends uvm_monitor;
       @(cfg.vif.mon);
       cycle_count++;
       if(cfg.vif.mon.rst_n!==1) begin
-        if(!in_reset) terminate_partial(1);
+        if(!in_reset) begin
+          report_smb_clock(SMB_RECOVERY_RESET,1);
+          scl_low_tracking=0; hold_expired=0;
+          terminate_partial(1);
+        end
         in_reset=1; continue;
       end
       in_reset=0;
-      if(cfg.decode_limit && active_items.size() &&
-         cycle_count-active_items[0].start_cycle>=cfg.decode_limit)
-        terminate_partial(0,"timeout");
       pkt=i2c_sample::type_id::create("pkt");
       pkt.stamp=$time;
       pkt.scl_low=cfg.vif.mon.scl_low;
       pkt.sda_low=cfg.vif.mon.sda_low;
       pkt.scl=cfg.vif.mon.scl;
       pkt.sda=cfg.vif.mon.sda;
-      decode_step(pkt);
+      if(cfg.smb_monitor_clock_low_timeout) observe_smb_clock(pkt.scl);
+      if(cfg.decode_limit && active_items.size() &&
+         cycle_count-active_items[0].start_cycle-segment_low_samples>=cfg.decode_limit)
+        terminate_partial(0,"timeout");
+      if(hold_expired) begin last_scl=pkt.scl; last_sda=pkt.sda; end
+      else decode_step(pkt);
       samples.write(pkt);
     end
   endtask
+
+  function void report_smb_clock(input i2c_smb_clock_event_kind kind,input bit close_event=0);
+    i2c_smb_clock_event observation;
+    if(smb_clock_context==null) return;
+    if(cfg.en_monitor_ap) begin
+      observation=i2c_smb_clock_event::type_id::create("smb_clock");
+      observation.copy(smb_clock_context);
+      observation.kind=kind; observation.observed_at=$realtime;
+      smb_clock_events.write(observation);
+    end
+    if(close_event) smb_clock_context=null;
+  endfunction
+
+  function void observe_smb_clock(input logic scl);
+    if(scl===0) begin
+      if(frame!=null) segment_low_samples++;
+      if(!scl_low_tracking) begin scl_low_tracking=1; scl_low_started=$realtime; end
+      if(!hold_expired && $realtime-scl_low_started>=cfg.smb_monitor_clock_low_timeout) begin
+        report_smb_clock(SMB_RECOVERY_NEW_TIMEOUT,1);
+        smb_clock_context=i2c_smb_clock_event::type_id::create("smb_clock_context");
+        smb_clock_context.timeout_id=++smb_clock_timeout_id;
+        smb_clock_context.low_started=scl_low_started;
+        smb_clock_context.timeout_at=$realtime;
+        smb_clock_context.in_segment=frame!=null;
+        smb_clock_context.header_valid=frame!=null && octets>0 && !$isunknown(frame.header);
+        smb_clock_context.header=smb_clock_context.header_valid?frame.header:'x;
+        hold_expired=1;
+        terminate_partial(0,"SMBus clock-low timeout",1);
+        report_smb_clock(SMB_SCL_TIMEOUT);
+      end
+    end else begin
+      scl_low_tracking=0;
+      if(hold_expired) begin
+        hold_expired=0;
+        report_smb_clock(scl===1?SMB_SCL_RELEASED:SMB_SCL_UNKNOWN,scl!==1);
+      end
+    end
+  endfunction
 
   transfer_t frame;
   logic last_scl,last_sda;
@@ -507,6 +584,7 @@ class i2c_monitor extends uvm_monitor;
     hs_active=0; active_master=0;
     prior_device_id=0; prior_device_target=0; start_byte_active=0;
     frame=null; last_scl=1; last_sda=1; prior_ten=0; segment=0;
+    segment_low_samples=0;
   endfunction
 
   function void decode_step(i2c_sample p);
@@ -519,6 +597,7 @@ class i2c_monitor extends uvm_monitor;
     stop_seen=last_scl===1 && p.scl===1 && last_sda===0 && value===1;
     last_scl=p.scl; last_sda=value;
     if(start_seen || stop_seen) begin
+      report_smb_clock(stop_seen?SMB_RECOVERY_STOP:SMB_RECOVERY_START,1);
       if(frame!=null) begin
         frame.repeated_end=start_seen;
         frame.malformed|=!octets || count>1 ||
@@ -553,6 +632,7 @@ class i2c_monitor extends uvm_monitor;
         start_byte_active=0; return;
       end
       frame=begin_transfer("segment"); frame.segment=segment;
+      segment_low_samples=0;
       frame.hs_mode=hs_active; frame.hs_master=active_master;
       frame.restarted=segment!=0; frame.after_start_byte=start_byte_active;
       count=0; octets=0; shift=0; return;

@@ -8,6 +8,7 @@ class i2c_cfg extends uvm_object;
   typedef struct packed {i2c_service_types::smb_op_t op; bit pec;} smb_rule_t;
   smb_rule_t commands[bit [14:0]],direct_reads[bit [6:0]],direct_writes[bit [6:0]];
   int unsigned smb_limit=255;
+  time smb_monitor_clock_low_timeout=0;
   function bit map_smb(input bit [6:0] addr,input byte unsigned cmd,
                        input i2c_service_types::smb_op_t op,input bit pec);
     import i2c_service_types::*;
@@ -24,7 +25,8 @@ class i2c_cfg extends uvm_object;
     return 1;
   endfunction
   virtual function void validate();
-    if(smb_limit>255 || vif==null || !max_cycles || !(mode inside {UVM_ACTIVE,UVM_PASSIVE}))
+    if(smb_limit>255 || $isunknown(smb_monitor_clock_low_timeout) ||
+       vif==null || !max_cycles || !(mode inside {UVM_ACTIVE,UVM_PASSIVE}))
       `uvm_fatal("I2C_VIP_CFG","Invalid interface, mode, watchdog or decoder format")
   endfunction
   function new(string name="i2c_cfg"); super.new(name); endfunction
