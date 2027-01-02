@@ -9,6 +9,7 @@ class i2c_cfg extends uvm_object;
   smb_rule_t commands[bit [14:0]],direct_reads[bit [6:0]],direct_writes[bit [6:0]];
   int unsigned smb_limit=255;
   time smb_monitor_clock_low_timeout=0;
+  time smb_monitor_controller_extension_limit=0,smb_monitor_target_extension_limit=0;
   function bit map_smb(input bit [6:0] addr,input byte unsigned cmd,
                        input i2c_service_types::smb_op_t op,input bit pec);
     import i2c_service_types::*;
@@ -25,7 +26,8 @@ class i2c_cfg extends uvm_object;
     return 1;
   endfunction
   virtual function void validate();
-    if(smb_limit>255 || $isunknown(smb_monitor_clock_low_timeout) ||
+    if(smb_limit>255 || $isunknown({smb_monitor_clock_low_timeout,
+                                   smb_monitor_controller_extension_limit,smb_monitor_target_extension_limit}) ||
        vif==null || !max_cycles || !(mode inside {UVM_ACTIVE,UVM_PASSIVE}))
       `uvm_fatal("I2C_VIP_CFG","Invalid interface, mode, watchdog or decoder format")
   endfunction

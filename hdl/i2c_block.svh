@@ -334,6 +334,7 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
     disable fork;
   end join
   if(expired) begin
+    smb_controller_extending=0;
     smb_controller_clock_low_timeouts++;
     incoming.delete(); status=6;
     if(plan.owns_bus) smb_recover_stop(stop_limit);
@@ -356,6 +357,7 @@ task automatic smb_deadline(input smb_op_t op,input bit [6:0] target,
     disable fork;
   end join
   if(!done) begin
+    smb_controller_extending=0;
     sda_low=0; scl_low=0; result.delete(); status=6;
   end
 endtask
@@ -411,6 +413,7 @@ task automatic smb_alert_drain(input bit use_alert_pin,input bit use_pec,
     disable fork;
   end join
   if(!finished || rst_n!==1) begin
+    smb_controller_extending=0;
     scl_low=0; sda_low=0;
     status=rst_n===1?6:4;
   end

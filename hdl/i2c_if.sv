@@ -41,6 +41,8 @@ interface i2c_if(input logic clk, rst_n);
   time smb_controller_extra_low[$];
   time smb_controller_stretch_limit=0;
   longint unsigned smb_controller_limited_phases=0;
+  bit smb_controller_extending;
+  wire smb_monitor_controller_extra_low,smb_monitor_target_stretch_low;
 
   task automatic release_scl(input smb_clock_plan plan=null);
     time extension,remaining;
@@ -54,7 +56,11 @@ interface i2c_if(input logic clk, rst_n);
         end
         plan.used+=extension;
       end
-      if(extension) #(extension);
+      if(extension) begin
+        smb_controller_extending=1;
+        #(extension);
+        smb_controller_extending=0;
+      end
     end
     scl_low=0;
   endtask
@@ -68,6 +74,7 @@ interface i2c_if(input logic clk, rst_n);
     cycle_bit(1,ack);
   endtask
   task automatic idle();
+    smb_controller_extending=0;
     scl_low='0; sda_low='0; phase_ticks=1; 
   endtask
   task automatic transfer(
@@ -92,6 +99,7 @@ interface i2c_if(input logic clk, rst_n);
   clocking mon @(posedge clk);
     default input #1step;
     input rst_n, scl_low, sda_low, scl, sda;
+    input smb_monitor_controller_extra_low,smb_monitor_target_stretch_low;
   endclocking
   i2c_checker u_checker (.*);
   `include "i2c_block.svh"
