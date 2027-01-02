@@ -52,6 +52,14 @@ Set ticket_mode to obtain a reactive read request while the target holds SCL low
 
 Each completed segment publishes a packet. The write and read parts of a combined operation are separate observations. meta identifies the operation and id carries the command. The read request mask queue contains the preceding process-call argument bytes. Completed data holds bytes after the address, including framing bytes. side records the sampled ACK bit per byte. Code 0 indicates completion, 1 a format or length error, 2 rejection or premature NACK, 3 arbitration loss, 5 a PEC mismatch and 6 a target reply timeout. The controller sees wire NACK as status 2 even if the target reports more detail.
 
+## Multi-controller bus admission and read arbitration
+
+Set `smb_controller_bus_free_time` on `i2c_if` to the `tBUF` for the selected SMBus speed to enable timed bus admission. The default zero keeps the existing immediate high-line check. After an observed STOP, the controller waits for both resolved lines to remain high through the shorter of the configured `tBUF` and `smb_controller_idle_high_time`. Without an observed STOP in the current high interval, it uses `smb_controller_idle_high_time`, which defaults to 50 µs. Any line transition interrupts the measured high interval. `smb_controller_admission_timeout` defaults to 500 ms and bounds acquisition. `smb_deadline` and the sequence watchdog may impose shorter limits. An acquisition timeout reports status 6 before START.
+
+When a controller-receiver sends NACK after a count, data or PEC byte, it checks resolved SDA while SCL is high. If a competing controller drives an ACK, the losing controller releases both lines, discards its partial read and reports status 3. An unresolved SDA sample at that point reports status 7 and also releases the bus. Both outcomes skip STOP so the winning controller can finish. The caller may issue a new command through normal bus admission.
+
+[SMBus 3.3.1 §§5.1.3 and 5.3.2](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf#page=28)
+
 ## Notifications and alerts
 
 Enable smb_host_notify on one managed responder to accept the Host Notify address 08h. Its observation id is the originating device address. The host-side HOST_NOTIFY operation takes that originating address as target and two data bytes.

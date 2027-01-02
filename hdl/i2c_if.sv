@@ -18,6 +18,7 @@ typedef enum {QUICK_WRITE,QUICK_READ,SEND_BYTE,RECEIVE_BYTE,WRITE_BYTE,WRITE_WOR
     time used=0;
     bit owns_bus;
     time stop_data_timeout=0,reset_clock_hold=0,stop_recovery_timeout=0;
+    time bus_free_time=0,bus_idle_high_time=0,bus_admission_timeout=0;
     bit forcing_clock_reset;
   endclass
 endpackage

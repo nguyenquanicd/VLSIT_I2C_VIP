@@ -175,11 +175,72 @@ function automatic byte unsigned crc8_step(input byte unsigned prev,v);
 endfunction
 // SMBus 3.3.1. Set to 32 on a legacy 32-byte bus.
 int unsigned smb_max_block=255;
+time smb_controller_bus_free_time=0;
+time smb_controller_idle_high_time=50us;
+time smb_controller_admission_timeout=500ms;
 time smb_controller_data_low_timeout=0;
 time smb_controller_data_reset_hold=35ms;
 longint unsigned smb_controller_data_low_timeouts=0;
 longint unsigned smb_controller_data_reset_holds=0;
 longint unsigned smb_controller_data_recovery_stops=0;
+
+bit smb_lines_high,smb_high_after_stop;
+logic previous_bus_scl,previous_bus_sda;
+realtime smb_high_since;
+event smb_bus_observed;
+always @(scl or sda or rst_n) begin
+  if(rst_n!==1) begin
+    smb_lines_high=0; smb_high_after_stop=0;
+  end else if(scl===1 && sda===1) begin
+    if(!smb_lines_high) begin
+      smb_high_since=$realtime;
+      smb_high_after_stop=previous_bus_scl===1 && previous_bus_sda===0;
+    end
+    smb_lines_high=1;
+  end else begin
+    smb_lines_high=0; smb_high_after_stop=0;
+  end
+  previous_bus_scl=scl; previous_bus_sda=sda;
+  ->smb_bus_observed;
+end
+
+// A controller joining an active bus may first observe a high data bit.
+task automatic smb_acquire_bus(input smb_clock_plan plan,output int unsigned status);
+  realtime deadline,next_check,required_high;
+  status=6;
+  deadline=$realtime+plan.bus_admission_timeout;
+  while(rst_n===1 && $realtime<deadline) begin
+    next_check=deadline-$realtime;
+    if(smb_lines_high && scl===1 && sda===1) begin
+      required_high=plan.bus_idle_high_time;
+      if(smb_high_after_stop && plan.bus_free_time<required_high)
+        required_high=plan.bus_free_time;
+      required_high-=$realtime-smb_high_since;
+      if(required_high<=0) begin status=0; return; end
+      if(required_high<next_check) next_check=required_high;
+    end
+    fork begin
+      fork
+        @smb_bus_observed;
+        #(next_check);
+      join_any
+      disable fork;
+    end join
+    #0;
+  end
+  if(rst_n!==1) status=4;
+endtask
+
+task automatic smb_read_ack(input bit nack,input smb_clock_plan plan,output int unsigned status);
+  status=0;
+  sda_low=!nack; tick(); release_scl(plan); wait_high();
+  if(nack && sda!==1) begin
+    status=sda===0?3:7;
+    return;
+  end
+  scl_low=1; tick();
+  if(plan!=null) plan.used=0;
+endtask
 
 // Observe SDA only after releasing our own STOP drive with SCL high.
 task automatic smb_finish_stop(input smb_clock_plan plan,inout int unsigned status);
@@ -226,10 +287,11 @@ task automatic smb_transfer(input smb_op_t op,input bit [6:0] target,input byte 
   byte unsigned prefix[$],crc,v;
   logic [7:0] sampled;
   bit [6:0] addr;
-  logic ack;
   bit dynamic_count,read_only;
   int n;
+  int unsigned ack_status;
   status=0; incoming.delete(); addr=target; crc=0; n=0; dynamic_count=0;
+  ack_status=0;
   read_only=op inside {RECEIVE_BYTE,QUICK_READ,ALERT_RESPONSE};
   if(op==ALERT_RESPONSE) addr=7'h0c;
   if(op==HOST_NOTIFY) addr=7'h08;
@@ -254,8 +316,14 @@ task automatic smb_transfer(input smb_op_t op,input bit [6:0] target,input byte 
     BLOCK_READ,BLOCK_PROCESS_CALL:dynamic_count=1;
     default:n=0;
   endcase
-  sda_low=0; scl_low=0; wait_high();
-  if(sda!==1) begin status=3; return; end
+  sda_low=0; scl_low=0;
+  if(plan!=null && plan.bus_free_time) begin
+    smb_acquire_bus(plan,status);
+    if(status) return;
+  end else begin
+    wait_high();
+    if(sda!==1) begin status=3; return; end
+  end
   if(plan!=null) plan.owns_bus=1;
   sda_low=1; tick(); scl_low=1;
   if(!read_only) begin
@@ -280,23 +348,26 @@ task automatic smb_transfer(input smb_op_t op,input bit [6:0] target,input byte 
       if(n>smb_max_block || (op==BLOCK_PROCESS_CALL &&
          (outgoing.size()+n>255 || outgoing.size()+n>smb_max_block))) status=1;
       // A zero count can be the last byte or can precede PEC.
-      cycle_bit(status!=0 || (!n && !use_pec),ack,plan);
-      if(plan!=null) plan.used=0;
+      smb_read_ack(status!=0 || (!n && !use_pec),plan,ack_status);
+      if(ack_status) status=ack_status;
     end
     for(int i=0;i<n+int'(use_pec) && !status;i++) begin
       for(int j=7;j>=0;j--) cycle_bit(1,sampled[j],plan);
       if($isunknown(sampled)) status=i<n?7:5;
-      cycle_bit(status!=0 || i+1==n+int'(use_pec),ack,plan);
-      if(plan!=null) plan.used=0;
+      smb_read_ack(status!=0 || i+1==n+int'(use_pec),plan,ack_status);
+      if(ack_status) status=ack_status;
       if(!status && i<n) begin incoming.push_back(sampled); crc=crc8_step(crc,sampled); end
       else if(!status && sampled!==crc) status=5;
     end
   end
-  if(status!=3) begin
+  if(status!=3 && !ack_status) begin
     sda_low=1; tick(); release_scl(plan); wait_high();
     smb_finish_stop(plan,status);
     if(status inside {3,6}) incoming.delete();
-  end else begin sda_low=0; scl_low=0; tick(); end
+  end else begin
+    if(ack_status) incoming.delete();
+    sda_low=0; scl_low=0; tick();
+  end
   if(plan!=null) plan.owns_bus=0;
 endtask
 
@@ -354,7 +425,7 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
     input byte unsigned outgoing[$],input bit use_pec,
     output byte unsigned incoming[$],output int unsigned status);
   smb_clock_plan plan;
-  time clock_limit,stop_limit,data_limit,reset_hold;
+  time clock_limit,stop_limit,data_limit,reset_hold,bus_free,idle_high,admission_limit;
   bit expired;
   if(smb_suspend_aware && smbsus_n!==1'b1) begin
     incoming.delete(); status=i2c_service_types::SMB_STATUS_SUSPENDED;
@@ -365,21 +436,27 @@ task automatic smbus(input smb_op_t op,input bit [6:0] target,input byte unsigne
   stop_limit=smb_controller_stop_timeout;
   data_limit=smb_controller_data_low_timeout;
   reset_hold=smb_controller_data_reset_hold;
+  bus_free=smb_controller_bus_free_time;
+  idle_high=smb_controller_idle_high_time;
+  admission_limit=smb_controller_admission_timeout;
   if(clock_limit && !stop_limit)
     $fatal(1,"SMBus clock-low detection requires a positive STOP recovery budget");
-  if($isunknown({clock_limit,stop_limit,data_limit,reset_hold}) ||
-     (data_limit && (!stop_limit || !reset_hold))) begin
+  if($isunknown({clock_limit,stop_limit,data_limit,reset_hold,bus_free,idle_high,admission_limit}) ||
+     (data_limit && (!stop_limit || !reset_hold)) || (bus_free && (!idle_high || !admission_limit))) begin
     incoming.delete(); status=1; return;
   end
-  if(clock_limit || data_limit || smb_controller_extra_low.size()) begin
+  if(clock_limit || data_limit || bus_free || smb_controller_extra_low.size()) begin
     plan=new();
     plan.extra_low=smb_controller_extra_low;
     plan.limit=smb_controller_stretch_limit;
     plan.stop_data_timeout=data_limit;
     plan.reset_clock_hold=reset_hold;
     plan.stop_recovery_timeout=stop_limit;
+    plan.bus_free_time=bus_free;
+    plan.bus_idle_high_time=idle_high;
+    plan.bus_admission_timeout=admission_limit;
   end
-  if(!clock_limit && !data_limit) begin
+  if(!clock_limit && !data_limit && !bus_free) begin
     smb_transfer(op,target,cmd,outgoing,use_pec,incoming,status,plan);
     return;
   end
