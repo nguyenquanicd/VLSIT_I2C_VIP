@@ -36,6 +36,21 @@ interface i2c_if(input logic clk, rst_n);
   bit smb_suspend_aware;
   modport peer(input scl_low, sda_low, output scl, sda);
   int unsigned phase_ticks=1;
+  time synchronized_low_time=0,synchronized_high_time=0;
+  bit hs_payload_clock;
+  realtime clock_low_at,bit_high_at;
+  always @(scl) if(scl===0) clock_low_at=$realtime;
+
+  function automatic bit configure_clock_synchronization(input time low_time,high_time);
+    if($isunknown({low_time,high_time}) || ((low_time==0)!=(high_time==0))) return 0;
+    synchronized_low_time=low_time;
+    synchronized_high_time=high_time;
+    return 1;
+  endfunction
+
+  function automatic bit synchronize_bit_clock();
+    return !hs_payload_clock && synchronized_low_time!=0 && synchronized_high_time!=0;
+  endfunction
   task automatic tick(); repeat(phase_ticks) @(negedge clk); endtask
   task automatic sample_edge(); @(posedge clk); endtask
   task automatic wait_high();
@@ -68,8 +83,46 @@ interface i2c_if(input logic clk, rst_n);
     scl_low=0;
   endtask
 
+  task automatic start_clocked_bit(input bit v,output logic q,input smb_clock_plan plan=null);
+    realtime remaining;
+    sda_low=!v;
+    if(synchronize_bit_clock()) begin
+      remaining=synchronized_low_time-($realtime-clock_low_at);
+      if(remaining>0.0) #(remaining);
+      release_scl(plan);
+      wait(scl===1);
+      bit_high_at=$realtime;
+      #1ps;
+      q=scl===1?sda:1'bx;
+    end else begin
+      tick(); release_scl(plan); wait_high(); q=sda;
+    end
+  endtask
+
+  task automatic finish_clocked_bit();
+    realtime remaining,low_started;
+    if(!synchronize_bit_clock()) begin scl_low=1; tick(); return; end
+    remaining=synchronized_high_time-($realtime-bit_high_at);
+    if(scl===1 && remaining>0.0) begin
+      fork begin
+        fork
+          #(remaining);
+          wait(scl!==1);
+        join_any
+        disable fork;
+      end join
+      #0;
+    end
+    low_started=scl===0?clock_low_at:$realtime;
+    scl_low=1;
+    // Change SDA near the middle of the locally configured LOW interval.
+    remaining=synchronized_low_time/2.0-($realtime-low_started);
+    if(remaining>0.0) #(remaining);
+  endtask
+
   task automatic cycle_bit(input bit v,output logic q,input smb_clock_plan plan=null);
-    sda_low=!v; tick(); release_scl(plan); wait_high(); q=sda; scl_low=1; tick();
+    start_clocked_bit(v,q,plan);
+    finish_clocked_bit();
   endtask
   task automatic send_byte(input bit [7:0] v,output logic ack);
     logic tmp;
@@ -78,6 +131,7 @@ interface i2c_if(input logic clk, rst_n);
   endtask
   task automatic idle();
     smb_controller_extending=0;
+    hs_payload_clock=0;
     scl_low='0; sda_low='0; phase_ticks=1; 
   endtask
   task automatic transfer(

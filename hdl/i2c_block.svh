@@ -4,10 +4,10 @@ task automatic put_checked(input bit [7:0] value,output int unsigned err,
   logic q;
   err=0;
   for(int i=7;i>=0;i--) begin
-    sda_low=!value[i]; tick(); release_scl(plan); wait_high();
-    if(strict_lines && ($isunknown(sda) || (!value[i] && sda!==0))) begin err=5; return; end
-    if(value[i] && sda!==1) begin err=3; return; end
-    scl_low=1; tick();
+    start_clocked_bit(value[i],q,plan);
+    if(strict_lines && ($isunknown(q) || (!value[i] && q!==0))) begin err=5; return; end
+    if(value[i] && q!==1) begin err=3; return; end
+    finish_clocked_bit();
   end
   cycle_bit(1,q,plan);
   if(plan!=null) plan.used=0;
@@ -232,13 +232,14 @@ task automatic smb_acquire_bus(input smb_clock_plan plan,output int unsigned sta
 endtask
 
 task automatic smb_read_ack(input bit nack,input smb_clock_plan plan,output int unsigned status);
+  logic value;
   status=0;
-  sda_low=!nack; tick(); release_scl(plan); wait_high();
-  if(nack && sda!==1) begin
-    status=sda===0?3:7;
+  start_clocked_bit(nack,value,plan);
+  if(nack && value!==1) begin
+    status=value===0?3:7;
     return;
   end
-  scl_low=1; tick();
+  finish_clocked_bit();
   if(plan!=null) plan.used=0;
 endtask
 
@@ -820,14 +821,15 @@ endtask
 // arbitration on the receiver's final NACK.
 task automatic segment_read(input bit final_byte,output logic [7:0] value,
                             output int unsigned code);
+  logic ack;
   code=0;
   for(int j=7;j>=0;j--) begin
     cycle_bit(1,value[j]);
     if($isunknown(value[j])) begin code=5; return; end
   end
-  sda_low=!final_byte; tick(); scl_low=0; wait_high();
-  if(final_byte && sda!==1) begin code=sda===0?3:5; return; end
-  scl_low=1; tick(); sda_low=0;
+  start_clocked_bit(final_byte,ack);
+  if(final_byte && ack!==1) begin code=ack===0?3:5; return; end
+  finish_clocked_bit(); sda_low=0;
 endtask
 
 // Track observed START/STOP edges even between active service calls.
@@ -904,7 +906,7 @@ task automatic combined_attempt(input int unsigned addresses[$],input bit ten[$]
             if(!rc && hs) segment_start(rc);
           end
           if(!rc && hs) put_released_prefix({5'b00001,hs_master[2:0]},rc);
-          if(!rc) phase_ticks=hs?hs_ticks:1;
+          if(!rc) begin phase_ticks=hs?hs_ticks:1; hs_payload_clock=hs; end
         end
         foreach(addresses[i]) begin
           int unsigned addr;

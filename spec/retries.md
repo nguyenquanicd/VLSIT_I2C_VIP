@@ -35,6 +35,16 @@ Static compilation only. Functional qualification is pending.
 
 See [Retry mixed I2C transfers with a fresh High-speed master code](hs_retry.md). Runtime qualification remains NOT_RUN.
 
+## Wired-AND controller clock synchronization
+
+Call `i2c_if.configure_clock_synchronization(low_time, high_time)` on each participating open-drain controller to enable SCL synchronization for data and ACK bits. The two positive times are each controller's nominal periods. The default is disabled. Pass zero for both times to select the reference-tick waveform. START, Repeated START and STOP setup continue to use the existing `phase_ticks` configuration.
+
+Each controller keeps SCL low until its own LOW period has elapsed, then waits for the resolved rising edge so a slower controller or target stretch can extend the bit. It samples SDA just after that edge. If a peer pulls SCL low before the local HIGH time has elapsed, the controller joins the new LOW phase immediately. Thus the bus LOW time follows the longest local LOW period, and the HIGH time follows the shortest one. A controller that loses arbitration during HIGH releases the bus before it can drive the next falling edge.
+
+The same timed bit path serves I2C reads, writes, combined transfers and SMBus commands. Scheduled SMBus extra LOW time is added after the nominal local LOW period. High-speed transfers apply synchronization during the `00001xxx` master-code preamble and use the configured `hs_ticks` cadence after it. Set the bit timing at setup and keep the call or sequence deadline long enough for stretching and competing controllers. Runtime qualification remains NOT_RUN.
+
+[NXP UM10204, clock synchronization and arbitration](https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/other/18306/1/UM10204_I2CSpec.pdf?inline=true#page=11)
+
 ## Combined retry with PEC
 
 See [Retain PEC through retries of combined I2C segment lists](retry_pec.md). Runtime qualification remains NOT_RUN.
